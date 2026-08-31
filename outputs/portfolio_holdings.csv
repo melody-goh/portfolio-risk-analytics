@@ -1,0 +1,11 @@
+ticker,weight,name,sector,exposure,cluster
+AAPL,0.1,Apple,Information Technology,Mega-cap growth / consumer hardware,Mega-cap growth
+MSFT,0.1,Microsoft,Information Technology,Mega-cap growth / enterprise software,Mega-cap growth
+AMZN,0.1,Amazon,Consumer Discretionary,E-commerce / cloud / growth,Mega-cap growth
+GOOGL,0.1,Alphabet,Communication Services,Digital advertising / cloud / growth,Mega-cap growth
+JPM,0.1,JPMorgan Chase,Financials,Banks / credit / rates,Financial cyclicals
+XOM,0.1,Exxon Mobil,Energy,Oil and gas / commodity cycle,Real economy cyclicals
+JNJ,0.1,Johnson & Johnson,Health Care,Defensive health care,Defensive
+PG,0.1,Procter & Gamble,Consumer Staples,Defensive consumer staples,Defensive
+CAT,0.1,Caterpillar,Industrials,Cyclicals / machinery / infrastructure,Real economy cyclicals
+NEE,0.1,NextEra Energy,Utilities,Utilities / renewables / rates,Rate-sensitive defensive

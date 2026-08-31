@@ -1,0 +1,6 @@
+check,value
+first_price_date,2021-01-04
+last_price_date,2026-08-31
+price_observations,1420
+return_observations,1419
+max_missing_ratio_after_cleaning,0.0

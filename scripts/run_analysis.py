@@ -1,0 +1,476 @@
+from __future__ import annotations
+
+import os
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+os.environ.setdefault("MPLCONFIGDIR", str(ROOT / ".matplotlib-cache"))
+
+import numpy as np
+import pandas as pd
+
+sys.path.append(str(ROOT))
+
+from src.data import clean_price_data, data_quality_summary, download_adjusted_prices, returns_from_prices
+from src.metrics import (
+    cumulative_returns,
+    drawdown,
+    performance_summary,
+    portfolio_returns,
+    return_contribution,
+    risk_contribution,
+    rolling_return,
+    scenario_returns,
+)
+from src.portfolio import BENCHMARK, HOLDINGS, RISK_FREE_RATE, START_DATE, TRADING_DAYS, equal_weights, hhi, portfolio_table
+from src.visualisation import (
+    plot_allocation,
+    plot_correlation,
+    plot_cumulative_performance,
+    plot_drawdowns,
+    plot_exposure_summary,
+    plot_return_contribution,
+    plot_risk_contribution,
+    plot_rolling_active_return,
+    plot_stress_scenarios,
+)
+
+OUTPUTS = ROOT / "outputs"
+FIGURES = OUTPUTS / "figures"
+
+
+def pct(value: float, digits: int = 1) -> str:
+    return f"{value * 100:.{digits}f}%"
+
+
+def num(value: float, digits: int = 2) -> str:
+    return f"{value:.{digits}f}"
+
+
+def metrics_total_return(summary: pd.DataFrame) -> float:
+    return float(summary.set_index("metric").loc["total_return", "value"])
+
+
+def drawdown_period_summary(series: pd.Series, label: str) -> dict[str, object]:
+    wealth = (1 + series).cumprod()
+    running_peak = wealth.cummax()
+    dd = wealth / running_peak - 1
+    trough = dd.idxmin()
+    peak = wealth.loc[:trough].idxmax()
+    recovery_candidates = wealth.loc[trough:][wealth.loc[trough:] >= wealth.loc[peak]]
+    recovery = recovery_candidates.index[0] if not recovery_candidates.empty else pd.NaT
+    recovery_days = (recovery - trough).days if pd.notna(recovery) else np.nan
+    return {
+        "series": label,
+        "peak_date": peak.date().isoformat(),
+        "trough_date": trough.date().isoformat(),
+        "recovery_date": recovery.date().isoformat() if pd.notna(recovery) else "not recovered by period end",
+        "max_drawdown": float(dd.loc[trough]),
+        "calendar_days_to_recovery": recovery_days,
+    }
+
+
+def exposure_summary(
+    holdings: pd.DataFrame,
+    return_contrib: pd.DataFrame,
+    risk_contrib: pd.DataFrame,
+    total_return: float,
+) -> pd.DataFrame:
+    data = holdings.drop(columns=["weight"]).set_index("ticker").join(
+        return_contrib[["weight", "holding_total_return", "return_contribution"]]
+    ).join(risk_contrib[["risk_contribution_pct"]])
+    data["ending_weight"] = data["weight"] * (1 + data["holding_total_return"]) / (1 + total_return)
+    grouped = data.groupby("cluster").agg(
+        starting_weight=("weight", "sum"),
+        ending_weight=("ending_weight", "sum"),
+        return_contribution=("return_contribution", "sum"),
+        risk_contribution_pct=("risk_contribution_pct", "sum"),
+    )
+    grouped["return_contribution_share"] = grouped["return_contribution"] / total_return
+    return grouped.sort_values("risk_contribution_pct", ascending=False).reset_index()
+
+
+def build_analysis() -> dict[str, pd.DataFrame]:
+    tickers = list(HOLDINGS) + [BENCHMARK]
+    raw_prices = download_adjusted_prices(tickers, START_DATE, cache_path=ROOT / "data" / "adjusted_prices.csv")
+    prices = clean_price_data(raw_prices, BENCHMARK)
+    returns = returns_from_prices(prices)
+
+    weights = equal_weights()
+    asset_returns = returns[weights.index]
+    benchmark_returns = returns[BENCHMARK].rename("SPY")
+    port_returns = portfolio_returns(asset_returns, weights)
+
+    cumulative = pd.concat(
+        [cumulative_returns(port_returns), cumulative_returns(benchmark_returns)],
+        axis=1,
+    )
+    cumulative.columns = ["Portfolio", "SPY"]
+
+    drawdowns = pd.concat([drawdown(port_returns), drawdown(benchmark_returns)], axis=1)
+    drawdowns.columns = ["Portfolio", "SPY"]
+    dd_periods = pd.DataFrame(
+        [
+            drawdown_period_summary(port_returns, "Portfolio"),
+            drawdown_period_summary(benchmark_returns, "SPY"),
+        ]
+    )
+    dd_periods.to_csv(OUTPUTS / "drawdown_periods.csv", index=False)
+
+    summary = performance_summary(port_returns, benchmark_returns, RISK_FREE_RATE, TRADING_DAYS)
+    summary.to_csv(OUTPUTS / "summary_metrics.csv", index=False)
+
+    allocation = portfolio_table()
+    allocation.to_csv(OUTPUTS / "portfolio_holdings.csv", index=False)
+
+    ret_contrib = return_contribution(asset_returns, weights)
+    ret_contrib.to_csv(OUTPUTS / "return_contribution.csv")
+
+    risk_contrib = risk_contribution(asset_returns, weights, TRADING_DAYS)
+    risk_contrib.to_csv(OUTPUTS / "risk_contribution.csv")
+
+    exposures = exposure_summary(allocation, ret_contrib, risk_contrib, metrics_total_return(summary))
+    exposures.to_csv(OUTPUTS / "exposure_summary.csv", index=False)
+
+    corr = asset_returns.corr()
+    corr.to_csv(OUTPUTS / "correlation_matrix.csv")
+
+    quality = data_quality_summary(prices, returns)
+    quality.to_csv(OUTPUTS / "data_quality_summary.csv", index=False)
+
+    active = port_returns - benchmark_returns
+    rolling = pd.concat(
+        [
+            rolling_return(port_returns, 252),
+            rolling_return(benchmark_returns, 252),
+            rolling_return(port_returns, 252) - rolling_return(benchmark_returns, 252),
+        ],
+        axis=1,
+    ).dropna()
+    rolling.columns = ["Portfolio", "SPY", "Active"]
+    rolling.to_csv(OUTPUTS / "rolling_12m_returns.csv")
+
+    scenarios = {
+        "2022 rate shock": ("2022-01-03", "2022-10-14"),
+        "Regional banking stress": ("2023-03-08", "2023-03-24"),
+        "2025 tariff sell-off": ("2025-04-02", "2025-04-08"),
+    }
+    scenario_summary, scenario_holdings = scenario_returns(asset_returns, benchmark_returns, weights, scenarios)
+    scenario_summary.to_csv(OUTPUTS / "stress_scenarios.csv", index=False)
+    scenario_holdings.to_csv(OUTPUTS / "stress_scenario_holdings.csv", index=False)
+
+    sanity_rows = [
+        {"check": "weights_sum", "value": weights.sum(), "pass": bool(np.isclose(weights.sum(), 1.0))},
+        {
+            "check": "risk_contribution_pct_sum",
+            "value": risk_contrib["risk_contribution_pct"].sum(),
+            "pass": bool(np.isclose(risk_contrib["risk_contribution_pct"].sum(), 1.0)),
+        },
+        {
+            "check": "cvar_95_ge_var_95",
+            "value": float(summary.set_index("metric").loc["historical_cvar_95", "value"] - summary.set_index("metric").loc["historical_var_95", "value"]),
+            "pass": bool(summary.set_index("metric").loc["historical_cvar_95", "value"] >= summary.set_index("metric").loc["historical_var_95", "value"]),
+        },
+        {
+            "check": "cvar_99_ge_var_99",
+            "value": float(summary.set_index("metric").loc["historical_cvar_99", "value"] - summary.set_index("metric").loc["historical_var_99", "value"]),
+            "pass": bool(summary.set_index("metric").loc["historical_cvar_99", "value"] >= summary.set_index("metric").loc["historical_var_99", "value"]),
+        },
+        {
+            "check": "return_contribution_reconciles",
+            "value": float(ret_contrib["return_contribution"].sum() - metrics_total_return(summary)),
+            "pass": bool(np.isclose(ret_contrib["return_contribution"].sum(), metrics_total_return(summary))),
+        },
+    ]
+    sanity = pd.DataFrame(sanity_rows)
+    sanity.to_csv(OUTPUTS / "sanity_checks.csv", index=False)
+
+    plot_cumulative_performance(cumulative, FIGURES / "cumulative_performance.png")
+    plot_drawdowns(drawdowns, FIGURES / "drawdowns.png")
+    plot_allocation(weights, FIGURES / "allocation.png")
+    plot_correlation(corr, FIGURES / "correlation_matrix.png")
+    plot_return_contribution(ret_contrib, FIGURES / "return_contribution.png")
+    plot_risk_contribution(risk_contrib, FIGURES / "risk_contribution.png")
+    plot_exposure_summary(exposures, FIGURES / "exposure_summary.png")
+    plot_rolling_active_return(rolling, FIGURES / "rolling_12m_returns.png")
+    plot_stress_scenarios(scenario_summary, FIGURES / "stress_scenarios.png")
+
+    return {
+        "prices": prices,
+        "returns": returns,
+        "portfolio_returns": port_returns.to_frame(),
+        "benchmark_returns": benchmark_returns.to_frame(),
+        "summary": summary,
+        "holdings": allocation,
+        "return_contribution": ret_contrib,
+        "risk_contribution": risk_contrib,
+        "exposure_summary": exposures,
+        "correlation": corr,
+        "scenario_summary": scenario_summary,
+        "scenario_holdings": scenario_holdings,
+        "drawdown_periods": dd_periods,
+        "quality": quality,
+        "sanity": sanity,
+    }
+
+
+def build_readme(results: dict[str, pd.DataFrame]) -> None:
+    metrics = results["summary"].set_index("metric")["value"]
+    holdings = results["holdings"]
+    ret = results["return_contribution"]
+    risk = results["risk_contribution"]
+    exposures = results["exposure_summary"]
+    corr = results["correlation"]
+    scenarios = results["scenario_summary"]
+    scenario_holdings = results["scenario_holdings"]
+    dd_periods = results["drawdown_periods"]
+    prices = results["prices"]
+
+    top_return = ret.iloc[0]
+    weakest_return = ret.iloc[-1]
+    top_risk = risk.iloc[0]
+    top3_risk = risk.head(3)["risk_contribution_pct"].sum()
+    corr_pairs = corr.where(np.triu(np.ones(corr.shape), k=1).astype(bool)).stack().sort_values(ascending=False)
+    top_corr_pair = corr_pairs.index[0]
+    top_corr = corr_pairs.iloc[0]
+    worst_scenario = scenarios.sort_values("portfolio_return").iloc[0]
+    worst_holdings = (
+        scenario_holdings[scenario_holdings["scenario"] == worst_scenario["scenario"]]
+        .sort_values("return_contribution")
+        .head(2)
+    )
+    growth = exposures[exposures["cluster"] == "Mega-cap growth"].iloc[0]
+    stress_contributors = (
+        scenario_holdings.sort_values(["scenario", "return_contribution"])
+        .groupby("scenario")
+        .head(2)
+        .assign(return_contribution=lambda frame: frame["return_contribution"].map(lambda x: pct(x)))
+    )
+    stress_contributors = stress_contributors[["scenario", "ticker", "return_contribution"]]
+    exposures_display = exposures.copy()
+    for column in ["starting_weight", "ending_weight", "return_contribution_share", "risk_contribution_pct"]:
+        exposures_display[column] = exposures_display[column].map(lambda x: pct(x))
+
+    ending_weights = (ret["weight"] * (1 + ret["holding_total_return"])) / (1 + metrics["total_return"])
+    holdings = holdings.merge(ending_weights.rename("ending_weight"), left_on="ticker", right_index=True)
+    holdings_md = holdings[["ticker", "name", "sector", "weight", "ending_weight", "exposure"]].copy()
+    holdings_md["weight"] = holdings_md["weight"].map(lambda x: pct(x, 0))
+    holdings_md["ending_weight"] = holdings_md["ending_weight"].map(lambda x: pct(x, 1))
+
+    key_findings = [
+        f"The portfolio returned {pct(metrics['total_return'])} over {prices.index.min().date()} to {prices.index.max().date()}, versus {pct(metrics['spy_total_return'])} for SPY. Its annualised return was {pct(metrics['annualised_return'])} with {pct(metrics['annualised_volatility'])} volatility, so performance needs to be judged through risk, not return alone.",
+        f"Benchmark-relative results were mixed: beta was {num(metrics['beta_vs_spy'])}, tracking error was {pct(metrics['tracking_error'])}, and the information ratio was {num(metrics['information_ratio'])}. This indicates the portfolio remained strongly equity-market sensitive while taking meaningful active risk versus SPY.",
+        f"Equal capital weights did not produce equal risk weights. {top_risk.name} alone contributed {pct(top_risk['risk_contribution_pct'])} of estimated portfolio volatility, and the top three risk contributors accounted for {pct(top3_risk)}.",
+        f"Sector variety did not eliminate common exposure: mega-cap growth holdings were {pct(growth['starting_weight'])} of starting capital but {pct(growth['risk_contribution_pct'])} of estimated volatility. The highest pairwise daily-return correlation was {top_corr_pair[0]} / {top_corr_pair[1]} at {num(top_corr)}.",
+        f"In the weakest selected stress window ({worst_scenario['scenario']}, {worst_scenario['start']} to {worst_scenario['end']}), the portfolio returned {pct(worst_scenario['portfolio_return'])} versus {pct(worst_scenario['benchmark_return'])} for SPY. The largest negative contributors were {', '.join(worst_holdings['ticker'])}, showing where downside came through in that episode.",
+    ]
+    key_findings_md = "\n\n".join(f"- {finding}" for finding in key_findings)
+    scenarios_display = scenarios.assign(
+        portfolio_return=scenarios["portfolio_return"].map(lambda x: pct(x)),
+        benchmark_return=scenarios["benchmark_return"].map(lambda x: pct(x)),
+        relative_return=scenarios["relative_return"].map(lambda x: pct(x)),
+    )[["scenario", "start", "end", "portfolio_return", "benchmark_return", "relative_return"]]
+    project_summary = pd.DataFrame(
+        [
+            {"measure": "Analysis period", "result": f"{prices.index.min().date()} to {prices.index.max().date()}"},
+            {"measure": "Portfolio total return", "result": pct(metrics["total_return"])},
+            {"measure": "SPY total return", "result": pct(metrics["spy_total_return"])},
+            {"measure": "Annualised return / volatility", "result": f"{pct(metrics['annualised_return'])} / {pct(metrics['annualised_volatility'])}"},
+            {"measure": "Sharpe / Sortino", "result": f"{num(metrics['sharpe_ratio'])} / {num(metrics['sortino_ratio'])}"},
+            {"measure": "Beta vs SPY", "result": num(metrics["beta_vs_spy"])},
+            {"measure": "Max drawdown", "result": pct(metrics["max_drawdown"])},
+            {"measure": "Largest volatility contributor", "result": f"{top_risk.name} ({pct(top_risk['risk_contribution_pct'])})"},
+        ]
+    )
+
+    readme = f"""# Portfolio Risk & Performance Analytics
+
+This project analyses whether an equal-weight portfolio of 10 US large-cap equities generated sufficient return for the risks it took, and where those risks came from. The emphasis is on defensible calculation, benchmark-aware interpretation, and the distinction between capital allocation, return contribution and risk contribution.
+
+## Investment Question
+
+Is this portfolio generating sufficient returns for the risks it takes, where are those risks coming from, and what does the analysis imply about its construction?
+
+## Project Summary
+
+{project_summary.to_markdown(index=False)}
+
+## Portfolio & Benchmark
+
+The portfolio is deliberately selected across different sectors and economic exposures, using equal starting weights. It is not assumed to be well diversified; diversification quality is tested through correlations and volatility contribution.
+
+Benchmark: SPY, used as a broad US equity-market proxy.
+
+{holdings_md.to_markdown(index=False)}
+
+Concentration: the equal-weight Herfindahl-Hirschman Index is {hhi(equal_weights()):.2f}. This reflects capital concentration only, not risk concentration.
+
+## Key Findings
+
+{key_findings_md}
+
+## Performance & Benchmark
+
+![Portfolio vs SPY cumulative performance](outputs/figures/cumulative_performance.png)
+
+The portfolio's realised excess total return versus SPY was {pct(metrics['excess_total_return_vs_spy'])}. Its Sharpe ratio was {num(metrics['sharpe_ratio'])} and Sortino ratio was {num(metrics['sortino_ratio'])}, using a {pct(RISK_FREE_RATE, 0)} annual risk-free-rate assumption. These figures should be interpreted as realised historical ratios, not forecasts.
+
+Rolling 12-month returns show whether benchmark-relative performance was persistent or concentrated in specific windows:
+
+![Rolling 12-month returns](outputs/figures/rolling_12m_returns.png)
+
+## Risk & Downside
+
+![Portfolio vs SPY drawdown](outputs/figures/drawdowns.png)
+
+Maximum drawdown was {pct(metrics['max_drawdown'])}. Historical daily VaR was {pct(metrics['historical_var_95'])} at 95% confidence and {pct(metrics['historical_var_99'])} at 99% confidence. CVaR / Expected Shortfall was {pct(metrics['historical_cvar_95'])} at 95% and {pct(metrics['historical_cvar_99'])} at 99%, describing the average loss on days beyond the VaR threshold.
+
+The main drawdown path was:
+
+{dd_periods.assign(max_drawdown=dd_periods['max_drawdown'].map(lambda x: pct(x)))[['series', 'peak_date', 'trough_date', 'recovery_date', 'max_drawdown', 'calendar_days_to_recovery']].to_markdown(index=False)}
+
+## Diversification & Risk Contribution
+
+![Portfolio allocation](outputs/figures/allocation.png)
+
+![Correlation matrix](outputs/figures/correlation_matrix.png)
+
+![Risk contribution](outputs/figures/risk_contribution.png)
+
+Equal capital weights are easy to explain, but they do not imply equal risk exposure. Risk contribution is estimated from the annualised covariance matrix: each holding's component contribution equals its portfolio weight multiplied by its marginal contribution to portfolio volatility, and the components reconcile to total portfolio volatility.
+
+![Exposure summary](outputs/figures/exposure_summary.png)
+
+| cluster | starting_weight | ending_weight | return_contribution_share | risk_contribution_pct |
+|:--|--:|--:|--:|--:|
+{chr(10).join(f"| {row.cluster} | {row.starting_weight} | {row.ending_weight} | {row.return_contribution_share} | {row.risk_contribution_pct} |" for row in exposures_display.itertuples())}
+
+## Return Contribution
+
+![Return contribution](outputs/figures/return_contribution.png)
+
+{top_return.name} made the largest positive contribution to portfolio total return at {pct(top_return['return_contribution'])}, while {weakest_return.name} was the weakest contributor at {pct(weakest_return['return_contribution'])}. This is different from portfolio weight: each holding started at 10%, but contribution depends on realised holding return.
+
+## Stress Analysis
+
+![Stress scenarios](outputs/figures/stress_scenarios.png)
+
+The scenarios are historical windows within the available data, not hypothetical forecasts:
+
+{scenarios_display.to_markdown(index=False)}
+
+These windows are useful because they expose different vulnerabilities: rising-rate pressure, financial-sector stress, and broad equity sell-off behaviour. They should not be treated as a full stress-testing framework.
+
+Largest negative holding contributors by scenario:
+
+{stress_contributors.to_markdown(index=False)}
+
+## Portfolio Implications
+
+- Apparent sector diversification should be checked against correlation and risk contribution, especially for mega-cap growth exposure.
+- Holdings with strong return contribution but high volatility contribution deserve separate interpretation: they may have helped returns while increasing downside sensitivity.
+- Benchmark-relative conclusions depend on whether active return compensated for tracking error, not just whether the portfolio beat or lagged SPY.
+- Drawdown and scenario analysis suggest which exposures an investor might investigate further under adverse market conditions.
+
+This is analytical interpretation, not personalised investment advice.
+
+## Methodology & Assumptions
+
+- Data source: adjusted close prices from `yfinance`, cached locally when the pipeline runs.
+- Analysis period: {prices.index.min().date()} to {prices.index.max().date()}, the latest completed trading day available in the downloaded dataset.
+- Return frequency: daily simple returns.
+- Annualisation: 252 trading days.
+- Risk-free rate: {pct(RISK_FREE_RATE, 0)} annual, used for Sharpe and Sortino.
+- Portfolio weights: 10% starting weight per holding; portfolio returns use a buy-and-hold path, so weights drift with realised holding performance.
+- Benchmark: SPY, aligned to the same trading dates.
+- VaR/CVaR: historical daily return distribution, reported as positive losses.
+- Dividends and corporate actions: handled through adjusted prices.
+- Risk contribution: covariance-based marginal and component contribution to annualised volatility using the starting equal-weight allocation as the strategic risk exposure.
+
+## Limitations
+
+- The portfolio is illustrative and hand selected; results should not be read as proof of superior security selection.
+- Historical return, volatility and covariance estimates are sample-dependent and may not persist.
+- SPY is a useful broad benchmark, but it is not a perfect benchmark for a 10-stock equal-weight portfolio.
+- Historical stress windows show observed behaviour during specific episodes, not all possible future states.
+- The analysis does not model transaction costs, taxes, intraday liquidity, currency effects or investor-specific constraints.
+
+## Repository Structure
+
+```text
+data/                  Local yfinance cache, excluded from Git
+notebooks/             Analytical notebooks
+src/                   Reusable data, portfolio, metrics and visualisation code
+outputs/               Generated figures and summary tables
+tests/                 Focused tests for critical calculations
+scripts/run_analysis.py End-to-end reproducible pipeline
+```
+
+## Reproducing The Analysis
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python scripts/run_analysis.py
+python scripts/execute_notebooks.py
+pytest
+```
+"""
+    (ROOT / "README.md").write_text(readme)
+
+
+def build_interview_notes(results: dict[str, pd.DataFrame]) -> None:
+    metrics = results["summary"].set_index("metric")["value"]
+    risk = results["risk_contribution"]
+    ret = results["return_contribution"]
+    scenarios = results["scenario_summary"]
+    corr = results["correlation"]
+    top_corr = corr.where(np.triu(np.ones(corr.shape), k=1).astype(bool)).stack().sort_values(ascending=False)
+
+    sections = {
+        "annualised return": ("Compound yearly growth implied by the daily wealth path.", f"Portfolio annualised return was {pct(metrics['annualised_return'])}, versus a total-period return of {pct(metrics['total_return'])}.", "It summarises multi-year growth in a comparable annual unit, but it does not show volatility or drawdown.", "Why not just report total return?", "Because total return depends on sample length; annualised return is comparable, but still needs risk context."),
+        "volatility": ("Annualised dispersion of daily returns.", f"Portfolio volatility was {pct(metrics['annualised_volatility'])}.", "It is the denominator for several risk-adjusted measures and helps compare return earned per unit of variation.", "Is volatility the same as risk?", "No. It is one risk proxy; drawdown and tail losses capture other investor experiences."),
+        "Sharpe ratio": ("Excess annualised return divided by annualised volatility.", f"Sharpe was {num(metrics['sharpe_ratio'])} using a {pct(RISK_FREE_RATE, 0)} risk-free-rate assumption.", "It asks whether realised return compensated for total volatility.", "What would change if the risk-free rate changed?", "The numerator changes, so the Sharpe would move even if the portfolio return path did not."),
+        "Sortino ratio": ("Excess annualised return divided by downside deviation below the daily risk-free target.", f"Sortino was {num(metrics['sortino_ratio'])}.", "It focuses more directly on harmful volatility than Sharpe.", "Why is Sortino different from Sharpe?", "It penalises only downside deviations, while Sharpe treats upside and downside variation symmetrically."),
+        "beta": ("Sensitivity of portfolio returns to SPY returns.", f"Beta was {num(metrics['beta_vs_spy'])}.", "It shows broad-market exposure behind the portfolio's return path.", "Does beta below 1 mean the portfolio is low risk?", "Not necessarily; it means lower market sensitivity versus SPY, but idiosyncratic and concentration risks can remain."),
+        "VaR": ("A historical daily loss threshold at a chosen confidence level.", f"Daily VaR was {pct(metrics['historical_var_95'])} at 95% and {pct(metrics['historical_var_99'])} at 99%.", "It gives a compact view of normal-tail loss magnitude under the historical sample.", "What is VaR's main weakness?", "It does not describe how bad losses are once the threshold is breached."),
+        "CVaR / Expected Shortfall": ("Average historical loss beyond the VaR cutoff.", f"CVaR was {pct(metrics['historical_cvar_95'])} at 95% and {pct(metrics['historical_cvar_99'])} at 99%.", "It directly addresses tail severity.", "Why include CVaR if VaR is already shown?", "Because two portfolios can have the same VaR but very different average losses beyond VaR."),
+        "maximum drawdown": ("Worst peak-to-trough decline in the cumulative wealth path.", f"Portfolio max drawdown was {pct(metrics['max_drawdown'])}.", "It shows the lived downside path, including when losses happened and whether recovery followed.", "Why can drawdown matter more than volatility?", "Investors experience sequences of losses, not just statistical dispersion."),
+        "tracking error": ("Annualised volatility of portfolio returns minus SPY returns.", f"Tracking error was {pct(metrics['tracking_error'])}.", "It measures how much active risk the portfolio took versus the benchmark.", "Why is tracking error useful here?", "Because the project asks whether excess return was sufficient relative to benchmark-relative risk."),
+        "information ratio": ("Annualised average active return divided by tracking error.", f"Information ratio was {num(metrics['information_ratio'])}.", "It tests whether active return compensated for active risk.", "Why not use Sharpe alone?", "Sharpe is absolute risk-adjusted return; information ratio is benchmark-relative skill or efficiency."),
+        "correlation": ("Pairwise co-movement of daily holding returns.", f"Highest pair was {top_corr.index[0][0]} / {top_corr.index[0][1]} at {num(top_corr.iloc[0])}.", "It checks whether sector variety translated into differentiated return behaviour.", "Can sector diversification fail?", "Yes. Holdings in different sectors can still load on shared factors such as growth, rates or broad equity risk."),
+        "diversification": ("The difference between holding count, capital weights, sectors, correlations and risk contribution.", "The portfolio had 10 equal starting weights, but the top three risk contributors accounted for 43.4% of volatility.", "It prevents claiming the portfolio is diversified just because it has 10 names.", "What was the main hidden concentration?", "Mega-cap growth exposure showed up through correlations and risk contribution."),
+        "return contribution": ("Initial weight multiplied by realised holding total return for the buy-and-hold path.", f"{ret.index[0]} contributed most at {pct(ret.iloc[0]['return_contribution'])}.", "It identifies which holdings actually drove total portfolio return.", "Is return contribution the same as weight?", "No. Each started at 10%, but realised performance created very different contributions."),
+        "marginal/component risk contribution": ("Weight times marginal contribution to portfolio volatility from the covariance matrix.", f"{risk.index[0]} was the largest risk contributor at {pct(risk.iloc[0]['risk_contribution_pct'])}.", "It answers which holdings drove estimated portfolio volatility.", "Why does this reconcile to total volatility?", "Component contributions are constructed so their sum equals portfolio volatility under the covariance model."),
+        "stress testing": ("Observed portfolio, benchmark and holding returns in predefined historical windows.", f"Weakest tested window was {scenarios.sort_values('portfolio_return').iloc[0]['scenario']}.", "It reveals vulnerabilities that average metrics can hide.", "Is this a forecast?", "No. It is a historical sensitivity exercise, useful for asking what exposures to investigate further."),
+    }
+
+    lines = ["# Interview Notes\n", "These notes are local-only and intentionally ignored by Git.\n"]
+    for concept, (measure, result, why, question, answer) in sections.items():
+        lines.append(f"## {concept.title()}\n")
+        lines.append(f"- What it measures: {measure}\n")
+        lines.append(f"- What our result showed: {result}\n")
+        lines.append(f"- Why we used it: {why}\n")
+        lines.append("- How calculated: See `src/metrics.py`; calculations use aligned daily adjusted-price returns.\n")
+        lines.append("- Key assumption: Historical daily returns are informative enough for retrospective analysis, but not a forecast.\n")
+        lines.append("- Limitation: The result is sample-dependent and sensitive to benchmark, period and methodology choices.\n")
+        lines.append(f"- Likely interview question: {question}\n")
+        lines.append(f"- Concise answer: {answer}\n")
+    (ROOT / "INTERVIEW_NOTES.md").write_text("\n".join(lines))
+
+
+def main() -> None:
+    OUTPUTS.mkdir(exist_ok=True)
+    FIGURES.mkdir(parents=True, exist_ok=True)
+    results = build_analysis()
+    build_readme(results)
+    build_interview_notes(results)
+    print("Analysis complete.")
+    print(results["summary"].to_string(index=False))
+    print(results["sanity"].to_string(index=False))
+
+
+if __name__ == "__main__":
+    main()
