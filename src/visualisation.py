@@ -85,7 +85,7 @@ def plot_cumulative_performance(cumulative: pd.DataFrame, path: str | Path) -> N
     fig, ax = plt.subplots(figsize=(9, 5))
     data = 1 + cumulative
     data.plot(ax=ax, color=[COLORS["portfolio"], COLORS["benchmark"]], linewidth=2.2)
-    ax.set_title("Growth of $1: Equal-Weight Portfolio vs SPY")
+    ax.set_title("Growth of $1: Buy-and-Hold Portfolio vs SPY")
     ax.set_ylabel("Portfolio value ($)")
     ax.set_xlabel("")
     ax.legend(["Portfolio", "SPY"], frameon=False)
@@ -129,15 +129,25 @@ def plot_drawdowns(drawdowns: pd.DataFrame, path: str | Path) -> None:
     _save(fig, path)
 
 
-def plot_allocation(weights: pd.Series, path: str | Path) -> None:
-    fig, ax = plt.subplots(figsize=(8, 4.8))
-    data = weights.sort_values() * 100
-    data.plot(kind="barh", ax=ax, color=COLORS["accent"])
-    ax.set_title("Equal Capital Allocation by Holding")
+def plot_allocation(weights: pd.Series, path: str | Path, ending: pd.Series | None = None) -> None:
+    fig, ax = plt.subplots(figsize=(8.8, 5))
+    if ending is None:
+        data = weights.sort_values() * 100
+        data.plot(kind="barh", ax=ax, color=COLORS["accent"])
+        ax.set_xlim(0, max(12, data.max() * 1.25))
+        _label_barh(ax, data)
+    else:
+        order = ending.sort_values().index
+        data = pd.DataFrame({"Starting weight": weights.reindex(order), "Ending weight": ending.reindex(order)}) * 100
+        data.plot(kind="barh", ax=ax, color=[COLORS["accent"], COLORS["portfolio"]], width=0.76)
+        ax.set_xlim(0, data.max().max() * 1.22)
+        for container in ax.containers:
+            labels = [f"{bar.get_width():.1f}%" for bar in container]
+            ax.bar_label(container, labels=labels, padding=3, fontsize=8.5, color=COLORS["text"])
+        ax.legend(frameon=False)
+    ax.set_title("Starting vs Ending Portfolio Weights")
     ax.set_xlabel("Portfolio weight (%)")
     ax.set_ylabel("")
-    ax.set_xlim(0, max(12, data.max() * 1.25))
-    _label_barh(ax, data)
     _format_axis(ax)
     _save(fig, path)
 
@@ -166,12 +176,12 @@ def plot_return_contribution(contrib: pd.DataFrame, path: str | Path) -> None:
     values = data["return_contribution"] * 100
     colors = np.where(values >= 0, COLORS["positive"], COLORS["negative"])
     values.plot(kind="barh", ax=ax, color=colors)
-    ax.set_title("Contribution to Portfolio Total Return")
-    ax.set_xlabel("Contribution to total return (percentage points)")
+    ax.set_title("Contribution to Cumulative Portfolio Return")
+    ax.set_xlabel("Contribution to cumulative return (percentage points)")
     ax.set_ylabel("")
     ax.axvline(0, color="#9ca3af", linewidth=1)
     ax.set_xlim(min(0, values.min() * 1.25), values.max() * 1.18)
-    _label_barh(ax, values)
+    _label_barh(ax, values, suffix=" pp")
     _format_axis(ax)
     _save(fig, path)
 

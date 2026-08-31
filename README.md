@@ -1,6 +1,6 @@
 # Portfolio Risk & Performance Analytics
 
-This project analyses whether an equal-weight portfolio of 10 US large-cap equities generated sufficient return for the risks it took, and where those risks came from. The emphasis is on defensible calculation, benchmark-aware interpretation, and the distinction between capital allocation, return contribution and risk contribution.
+This project analyses whether a 10-stock US large-cap portfolio generated sufficient return for the risks it took, where those risks came from, and how portfolio construction affected the result. The implementation uses Python, but the focus is investment analysis rather than metric collection.
 
 ## Investment Question
 
@@ -10,161 +10,163 @@ Is this portfolio generating sufficient returns for the risks it takes, where ar
 
 | measure                        | result                   |
 |:-------------------------------|:-------------------------|
-| Analysis period                | 2021-01-04 to 2026-08-31 |
+| Analysis period                | 2021-01-04 to 2026-08-27 |
 | Portfolio total return         | 179.3%                   |
-| SPY total return               | 123.5%                   |
+| SPY total return               | 125.2%                   |
 | Annualised return / volatility | 20.0% / 15.5%            |
-| Sharpe / Sortino               | 1.16 / 1.69              |
+| Sharpe / Sortino               | 1.16 / 1.70              |
 | Beta vs SPY                    | 0.84                     |
 | Max drawdown                   | -18.1%                   |
 | Largest volatility contributor | AMZN (16.2%)             |
 
-## Portfolio & Benchmark
+## Portfolio
 
-The portfolio is deliberately selected across different sectors and economic exposures, using equal starting weights. It is not assumed to be well diversified; diversification quality is tested through correlations and volatility contribution.
+The portfolio is initialized at equal 10% weights and then held without periodic rebalancing. Weights therefore drift with realised performance. SPY is used as the broad US equity benchmark, and the analysis uses completed daily observations available through 2026-08-27.
 
-Benchmark: SPY, used as a broad US equity-market proxy.
+| ticker   | name              | sector                 | weight   | ending_weight   | weight_change   | exposure                               |
+|:---------|:------------------|:-----------------------|:---------|:----------------|:----------------|:---------------------------------------|
+| AAPL     | Apple             | Information Technology | 10%      | 9.0%            | -1.0 pp         | Mega-cap growth / consumer hardware    |
+| MSFT     | Microsoft         | Information Technology | 10%      | 8.7%            | -1.3 pp         | Mega-cap growth / enterprise software  |
+| AMZN     | Amazon            | Consumer Discretionary | 10%      | 5.8%            | -4.2 pp         | E-commerce / cloud / growth            |
+| GOOGL    | Alphabet          | Communication Services | 10%      | 14.3%           | +4.3 pp         | Digital advertising / cloud / growth   |
+| JPM      | JPMorgan Chase    | Financials             | 10%      | 11.6%           | +1.6 pp         | Banks / credit / rates                 |
+| XOM      | Exxon Mobil       | Energy                 | 10%      | 16.8%           | +6.8 pp         | Oil and gas / commodity cycle          |
+| JNJ      | Johnson & Johnson | Health Care            | 10%      | 7.1%            | -2.9 pp         | Defensive health care                  |
+| PG       | Procter & Gamble  | Consumer Staples       | 10%      | 4.3%            | -5.7 pp         | Defensive consumer staples             |
+| CAT      | Caterpillar       | Industrials            | 10%      | 17.8%           | +7.8 pp         | Cyclicals / machinery / infrastructure |
+| NEE      | NextEra Energy    | Utilities              | 10%      | 4.6%            | -5.4 pp         | Utilities / renewables / rates         |
 
-| ticker   | name              | sector                 | weight   | ending_weight   | exposure                               |
-|:---------|:------------------|:-----------------------|:---------|:----------------|:---------------------------------------|
-| AAPL     | Apple             | Information Technology | 10%      | 8.9%            | Mega-cap growth / consumer hardware    |
-| MSFT     | Microsoft         | Information Technology | 10%      | 8.8%            | Mega-cap growth / enterprise software  |
-| AMZN     | Amazon            | Consumer Discretionary | 10%      | 5.9%            | E-commerce / cloud / growth            |
-| GOOGL    | Alphabet          | Communication Services | 10%      | 14.2%           | Digital advertising / cloud / growth   |
-| JPM      | JPMorgan Chase    | Financials             | 10%      | 11.7%           | Banks / credit / rates                 |
-| XOM      | Exxon Mobil       | Energy                 | 10%      | 17.2%           | Oil and gas / commodity cycle          |
-| JNJ      | Johnson & Johnson | Health Care            | 10%      | 7.1%            | Defensive health care                  |
-| PG       | Procter & Gamble  | Consumer Staples       | 10%      | 4.4%            | Defensive consumer staples             |
-| CAT      | Caterpillar       | Industrials            | 10%      | 17.2%           | Cyclicals / machinery / infrastructure |
-| NEE      | NextEra Energy    | Utilities              | 10%      | 4.6%            | Utilities / renewables / rates         |
-
-Concentration: the equal-weight Herfindahl-Hirschman Index is 0.10. This reflects capital concentration only, not risk concentration.
+Starting HHI was 0.10; ending HHI was 0.12. This measures capital concentration only, not risk concentration.
 
 ## Key Findings
 
-- The portfolio returned 179.3% over 2021-01-04 to 2026-08-31, versus 123.5% for SPY. Its annualised return was 20.0% with 15.5% volatility, so performance needs to be judged through risk, not return alone.
+### 1. Benchmark-relative performance was strong, but sample-dependent.
+The portfolio returned 179.3% versus 125.2% for SPY, with beta of 0.84. Tracking error was 7.2% and the information ratio was 0.50, so realised excess return historically compensated positively for benchmark-relative risk; this should not be interpreted as evidence of persistent alpha.
 
-- Benchmark-relative results were mixed: beta was 0.84, tracking error was 7.2%, and the information ratio was 0.52. This indicates the portfolio remained strongly equity-market sensitive while taking meaningful active risk versus SPY.
+### 2. Equal starting capital did not translate into equal risk allocation.
+AMZN contributed 16.2% of estimated portfolio volatility despite a 10% starting weight, and the top three risk contributors accounted for 43.4%. Mega-cap growth holdings were 40.0% of starting capital but 55.1% of estimated volatility, showing how common exposures can remain hidden behind sector labels.
 
-- Equal capital weights did not produce equal risk weights. AMZN alone contributed 16.2% of estimated portfolio volatility, and the top three risk contributors accounted for 43.4%.
+### 3. Buy-and-hold allocation drift materially changed the portfolio.
+Without rebalancing, CAT rose from 10.0% to 17.8% of portfolio value, while PG fell from 10.0% to 4.3%. The implication is not that drift is inherently good or bad, but that an initially equal allocation does not stay equal unless rebalancing is part of the process.
 
-- Sector variety did not eliminate common exposure: mega-cap growth holdings were 40.0% of starting capital but 55.1% of estimated volatility. The highest pairwise daily-return correlation was AMZN / GOOGL at 0.62.
+### 4. Downside behaviour was uneven across stress windows.
+The portfolio's maximum drawdown was -18.1%, compared with SPY's -24.5%. In the weakest selected stress window (2022 rate shock), the portfolio returned -13.1% versus -23.8% for SPY, while the regional banking stress case showed JPM-specific weakness partly offset by other holdings.
 
-- In the weakest selected stress window (2022 rate shock, 2022-01-03 to 2022-10-14), the portfolio returned -14.1% versus -23.8% for SPY. The largest negative contributors were AMZN, GOOGL, showing where downside came through in that episode.
-
-## Performance & Benchmark
+## Performance Vs Benchmark
 
 ![Portfolio vs SPY cumulative performance](outputs/figures/cumulative_performance.png)
 
-The portfolio's realised excess total return versus SPY was 55.8%. Its Sharpe ratio was 1.16 and Sortino ratio was 1.69, using a 2% annual risk-free-rate assumption. These figures should be interpreted as realised historical ratios, not forecasts.
-
-Rolling 12-month returns show whether benchmark-relative performance was persistent or concentrated in specific windows:
+The portfolio's realised excess total return versus SPY was 54.2%. Its Sharpe ratio was 1.16 and Sortino ratio was 1.70, using a 2% annual risk-free-rate assumption.
 
 ![Rolling 12-month returns](outputs/figures/rolling_12m_returns.png)
 
-## Risk & Downside
+## Portfolio Risk & Diversification
+
+![Portfolio allocation](outputs/figures/allocation.png)
+
+![Correlation matrix](outputs/figures/correlation_matrix.png)
+
+The highest pairwise daily-return correlation was AMZN / GOOGL at 0.62. This supports the core diversification question: number of holdings and sector variety do not necessarily produce differentiated risk exposure.
+
+![Risk contribution](outputs/figures/risk_contribution.png)
+
+Risk contribution is estimated from the annualised covariance matrix. Each holding's component contribution equals its portfolio weight multiplied by its marginal contribution to portfolio volatility, and the components reconcile to total portfolio volatility.
+
+![Exposure summary](outputs/figures/exposure_summary.png)
+
+| cluster | starting_weight | ending_weight | return_contribution_share | risk_contribution_pct |
+|:--|--:|--:|--:|--:|
+| Mega-cap growth | 40.0% | 37.7% | 36.4% | 55.1% |
+| Real economy cyclicals | 20.0% | 34.6% | 42.8% | 18.8% |
+| Financial cyclicals | 10.0% | 11.6% | 12.5% | 9.7% |
+| Rate-sensitive defensive | 10.0% | 4.6% | 1.7% | 8.3% |
+| Defensive | 20.0% | 11.4% | 6.6% | 8.0% |
+
+## Return Contribution
+
+![Return contribution](outputs/figures/return_contribution.png)
+
+CAT contributed approximately 39.6 percentage points to the portfolio's cumulative return, while PG contributed approximately 2.0 percentage points. This is different from holding return and different from portfolio weight.
+
+## Downside & Stress Behaviour
 
 ![Portfolio vs SPY drawdown](outputs/figures/drawdowns.png)
 
-Maximum drawdown was -18.1%. Historical daily VaR was 1.6% at 95% confidence and 2.7% at 99% confidence. CVaR / Expected Shortfall was 2.2% at 95% and 3.5% at 99%, describing the average loss on days beyond the VaR threshold.
-
-The main drawdown path was:
+Historical daily VaR was 1.6% at 95% confidence and 2.7% at 99% confidence. CVaR / Expected Shortfall was 2.2% at 95% and 3.5% at 99%, describing the average loss on days beyond the VaR threshold.
 
 | series    | peak_date   | trough_date   | recovery_date   | max_drawdown   |   calendar_days_to_recovery |
 |:----------|:------------|:--------------|:----------------|:---------------|----------------------------:|
 | Portfolio | 2025-01-29  | 2025-04-08    | 2025-07-01      | -18.1%         |                          84 |
 | SPY       | 2022-01-03  | 2022-10-12    | 2023-12-13      | -24.5%         |                         427 |
 
-## Diversification & Risk Contribution
-
-![Portfolio allocation](outputs/figures/allocation.png)
-
-![Correlation matrix](outputs/figures/correlation_matrix.png)
-
-![Risk contribution](outputs/figures/risk_contribution.png)
-
-Equal capital weights are easy to explain, but they do not imply equal risk exposure. Risk contribution is estimated from the annualised covariance matrix: each holding's component contribution equals its portfolio weight multiplied by its marginal contribution to portfolio volatility, and the components reconcile to total portfolio volatility.
-
-![Exposure summary](outputs/figures/exposure_summary.png)
-
-| cluster | starting_weight | ending_weight | return_contribution_share | risk_contribution_pct |
-|:--|--:|--:|--:|--:|
-| Mega-cap growth | 40.0% | 37.8% | 36.5% | 55.1% |
-| Real economy cyclicals | 20.0% | 34.4% | 42.5% | 18.8% |
-| Financial cyclicals | 10.0% | 11.7% | 12.6% | 9.7% |
-| Rate-sensitive defensive | 10.0% | 4.6% | 1.6% | 8.3% |
-| Defensive | 20.0% | 11.5% | 6.8% | 8.0% |
-
-## Return Contribution
-
-![Return contribution](outputs/figures/return_contribution.png)
-
-CAT made the largest positive contribution to portfolio total return at 38.1%, while PG was the weakest contributor at 2.2%. This is different from portfolio weight: each holding started at 10%, but contribution depends on realised holding return.
-
-## Stress Analysis
-
 ![Stress scenarios](outputs/figures/stress_scenarios.png)
-
-The scenarios are historical windows within the available data, not hypothetical forecasts:
 
 | scenario                | start      | end        | portfolio_return   | benchmark_return   | relative_return   |
 |:------------------------|:-----------|:-----------|:-------------------|:-------------------|:------------------|
-| 2022 rate shock         | 2022-01-03 | 2022-10-14 | -14.1%             | -23.8%             | 9.7%              |
-| Regional banking stress | 2023-03-08 | 2023-03-24 | 1.3%               | -0.3%              | 1.5%              |
-| 2025 tariff sell-off    | 2025-04-02 | 2025-04-08 | -11.1%             | -11.5%             | 0.4%              |
+| 2022 rate shock         | 2022-01-03 | 2022-10-14 | -13.1%             | -23.8%             | 10.7%             |
+| Regional banking stress | 2023-03-08 | 2023-03-24 | -0.5%              | -0.3%              | -0.2%             |
+| 2025 tariff sell-off    | 2025-04-02 | 2025-04-08 | -12.0%             | -11.5%             | -0.5%             |
 
-These windows are useful because they expose different vulnerabilities: rising-rate pressure, financial-sector stress, and broad equity sell-off behaviour. They should not be treated as a full stress-testing framework.
+| scenario                | interpretation                                                                                                                  |
+|:------------------------|:--------------------------------------------------------------------------------------------------------------------------------|
+| 2022 rate shock         | Broad 2022 equity/rate-pressure window; losses were concentrated in growth holdings, while the portfolio fell less than SPY.    |
+| Regional banking stress | Sector-specific financial stress case; JPM was weak, but offsets from other holdings kept the overall portfolio impact limited. |
+| 2025 tariff sell-off    | Short broad equity sell-off; portfolio and SPY losses were similar, showing limited short-window protection.                    |
 
 Largest negative holding contributors by scenario:
 
-| scenario                | ticker   | return_contribution   |
-|:------------------------|:---------|:----------------------|
-| 2022 rate shock         | AMZN     | -3.6%                 |
-| 2022 rate shock         | GOOGL    | -3.3%                 |
-| 2025 tariff sell-off    | AAPL     | -2.3%                 |
-| 2025 tariff sell-off    | CAT      | -1.7%                 |
-| Regional banking stress | CAT      | -1.2%                 |
-| Regional banking stress | JPM      | -1.0%                 |
+| scenario                | ticker   | contribution_to_scenario_return   |
+|:------------------------|:---------|:----------------------------------|
+| 2022 rate shock         | GOOGL    | -4.2 pp                           |
+| 2022 rate shock         | MSFT     | -3.7 pp                           |
+| 2025 tariff sell-off    | XOM      | -3.0 pp                           |
+| 2025 tariff sell-off    | AAPL     | -2.3 pp                           |
+| Regional banking stress | XOM      | -1.7 pp                           |
+| Regional banking stress | CAT      | -1.3 pp                           |
 
 ## Portfolio Implications
 
-- Apparent sector diversification should be checked against correlation and risk contribution, especially for mega-cap growth exposure.
-- Holdings with strong return contribution but high volatility contribution deserve separate interpretation: they may have helped returns while increasing downside sensitivity.
-- Benchmark-relative conclusions depend on whether active return compensated for tracking error, not just whether the portfolio beat or lagged SPY.
-- Drawdown and scenario analysis suggest which exposures an investor might investigate further under adverse market conditions.
+- A future portfolio review should distinguish strategic allocation from drifted allocation; buy-and-hold winners can become larger exposures without an explicit allocation decision.
+- Mega-cap growth exposure deserves separate monitoring because it represented a larger share of estimated volatility than starting capital.
+- Benchmark-relative success should be assessed against tracking error and information ratio, not only cumulative outperformance.
+- Stress results suggest value in examining which holdings offset sector-specific shocks and which names dominate short-window losses.
 
 This is analytical interpretation, not personalised investment advice.
 
 ## Methodology & Assumptions
 
 - Data source: adjusted close prices from `yfinance`, cached locally when the pipeline runs.
-- Analysis period: 2021-01-04 to 2026-08-31, the latest completed trading day available in the downloaded dataset.
+- Analysis period: 2021-01-04 to 2026-08-27. The end date is fixed to avoid including potentially incomplete later observations from the local cache.
 - Return frequency: daily simple returns.
 - Annualisation: 252 trading days.
 - Risk-free rate: 2% annual, used for Sharpe and Sortino.
-- Portfolio weights: 10% starting weight per holding; portfolio returns use a buy-and-hold path, so weights drift with realised holding performance.
+- Portfolio construction: initialized at 10% per holding, then held without periodic rebalancing.
 - Benchmark: SPY, aligned to the same trading dates.
 - VaR/CVaR: historical daily return distribution, reported as positive losses.
 - Dividends and corporate actions: handled through adjusted prices.
-- Risk contribution: covariance-based marginal and component contribution to annualised volatility using the starting equal-weight allocation as the strategic risk exposure.
+- Risk contribution: covariance-based marginal and component contribution to annualised volatility using the starting 10% allocation as the strategic risk exposure.
 
 ## Limitations
 
 - The portfolio is illustrative and hand selected; results should not be read as proof of superior security selection.
 - Historical return, volatility and covariance estimates are sample-dependent and may not persist.
-- SPY is a useful broad benchmark, but it is not a perfect benchmark for a 10-stock equal-weight portfolio.
+- SPY is a useful broad benchmark, but it is not a perfect benchmark for a concentrated 10-stock portfolio.
 - Historical stress windows show observed behaviour during specific episodes, not all possible future states.
 - The analysis does not model transaction costs, taxes, intraday liquidity, currency effects or investor-specific constraints.
+
+## Potential Extensions
+
+The highest-value next extension would compare this buy-and-hold portfolio with a periodically rebalanced equal-weight version to test how rebalancing affects concentration, return, volatility, drawdown and risk contribution.
 
 ## Repository Structure
 
 ```text
-data/                  Local yfinance cache, excluded from Git
-notebooks/             Analytical notebooks
-src/                   Reusable data, portfolio, metrics and visualisation code
-outputs/               Generated figures and summary tables
-tests/                 Focused tests for critical calculations
-scripts/run_analysis.py End-to-end reproducible pipeline
+data/                    Local yfinance cache, excluded from Git
+notebooks/               Executed analytical notebooks
+src/                     Reusable data, portfolio, metrics and visualisation code
+outputs/                 Generated figures and summary tables
+tests/                   Focused tests for critical calculations
+scripts/run_analysis.py  End-to-end reproducible pipeline
 ```
 
 ## Reproducing The Analysis

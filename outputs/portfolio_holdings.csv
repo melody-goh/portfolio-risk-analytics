@@ -1,11 +1,11 @@
-ticker,weight,name,sector,exposure,cluster
-AAPL,0.1,Apple,Information Technology,Mega-cap growth / consumer hardware,Mega-cap growth
-MSFT,0.1,Microsoft,Information Technology,Mega-cap growth / enterprise software,Mega-cap growth
-AMZN,0.1,Amazon,Consumer Discretionary,E-commerce / cloud / growth,Mega-cap growth
-GOOGL,0.1,Alphabet,Communication Services,Digital advertising / cloud / growth,Mega-cap growth
-JPM,0.1,JPMorgan Chase,Financials,Banks / credit / rates,Financial cyclicals
-XOM,0.1,Exxon Mobil,Energy,Oil and gas / commodity cycle,Real economy cyclicals
-JNJ,0.1,Johnson & Johnson,Health Care,Defensive health care,Defensive
-PG,0.1,Procter & Gamble,Consumer Staples,Defensive consumer staples,Defensive
-CAT,0.1,Caterpillar,Industrials,Cyclicals / machinery / infrastructure,Real economy cyclicals
-NEE,0.1,NextEra Energy,Utilities,Utilities / renewables / rates,Rate-sensitive defensive
+ticker,weight,name,sector,exposure,cluster,ending_weight,weight_change
+AAPL,0.1,Apple,Information Technology,Mega-cap growth / consumer hardware,Mega-cap growth,0.08964165527580559,-0.010358344724194418
+MSFT,0.1,Microsoft,Information Technology,Mega-cap growth / enterprise software,Mega-cap growth,0.08711017310633258,-0.012889826893667425
+AMZN,0.1,Amazon,Consumer Discretionary,E-commerce / cloud / growth,Mega-cap growth,0.0575784583822041,-0.042421541617795905
+GOOGL,0.1,Alphabet,Communication Services,Digital advertising / cloud / growth,Mega-cap growth,0.14255410326570966,0.04255410326570966
+JPM,0.1,JPMorgan Chase,Financials,Banks / credit / rates,Financial cyclicals,0.11633899728839654,0.016338997288396537
+XOM,0.1,Exxon Mobil,Energy,Oil and gas / commodity cycle,Real economy cyclicals,0.16843010012328213,0.06843010012328213
+JNJ,0.1,Johnson & Johnson,Health Care,Defensive health care,Defensive,0.07120134394465291,-0.028798656055347094
+PG,0.1,Procter & Gamble,Consumer Staples,Defensive consumer staples,Defensive,0.04307453382331578,-0.056925466176684224
+CAT,0.1,Caterpillar,Industrials,Cyclicals / machinery / infrastructure,Real economy cyclicals,0.1776682552119283,0.0776682552119283
+NEE,0.1,NextEra Energy,Utilities,Utilities / renewables / rates,Rate-sensitive defensive,0.046402379578372295,-0.05359762042162771

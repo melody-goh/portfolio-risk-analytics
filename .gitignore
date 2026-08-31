@@ -4,6 +4,10 @@ __pycache__/
 .ipynb_checkpoints/
 .matplotlib-cache/
 .ipython-cache/
+*.swp
+*.swo
+.DS_Store
+__MACOSX/
 
 data/*.csv
 data/*.parquet

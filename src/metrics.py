@@ -8,9 +8,20 @@ def portfolio_returns(asset_returns: pd.DataFrame, weights: pd.Series) -> pd.Ser
     weights = weights.reindex(asset_returns.columns).astype(float)
     if not np.isclose(weights.sum(), 1.0):
         raise ValueError("Portfolio weights must sum to 1.")
-    holding_values = (1 + asset_returns).cumprod().multiply(weights, axis=1)
+    holding_values = portfolio_value_path(asset_returns, weights)
     portfolio_value = holding_values.sum(axis=1)
     return portfolio_value.pct_change(fill_method=None).fillna(portfolio_value.iloc[0] - 1).rename("portfolio")
+
+
+def portfolio_value_path(asset_returns: pd.DataFrame, weights: pd.Series) -> pd.DataFrame:
+    weights = weights.reindex(asset_returns.columns).astype(float)
+    return (1 + asset_returns).cumprod().multiply(weights, axis=1)
+
+
+def ending_weights(asset_returns: pd.DataFrame, weights: pd.Series) -> pd.Series:
+    holding_values = portfolio_value_path(asset_returns, weights)
+    final_values = holding_values.iloc[-1]
+    return (final_values / final_values.sum()).rename("ending_weight")
 
 
 def cumulative_returns(returns: pd.Series | pd.DataFrame) -> pd.Series | pd.DataFrame:
@@ -150,13 +161,17 @@ def scenario_returns(
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     scenario_rows = []
     holding_rows = []
+    value_path = portfolio_value_path(asset_returns, weights)
     for name, (start, end) in scenarios.items():
         asset_window = asset_returns.loc[start:end]
         bench_window = benchmark_returns.loc[start:end]
         if asset_window.empty or bench_window.empty:
             continue
+        start_pos = value_path.index.get_indexer([asset_window.index.min()], method="ffill")[0]
+        start_values = value_path.iloc[start_pos - 1] if start_pos > 0 else weights.reindex(asset_window.columns)
+        scenario_weights = start_values / start_values.sum()
         holding_total = (1 + asset_window).prod() - 1
-        contribution = weights.reindex(asset_window.columns) * holding_total
+        contribution = scenario_weights.reindex(asset_window.columns) * holding_total
         portfolio_total = float(contribution.sum())
         benchmark_total = float((1 + bench_window).prod() - 1)
         scenario_rows.append(
@@ -174,6 +189,7 @@ def scenario_returns(
                 {
                     "scenario": name,
                     "ticker": ticker,
+                    "scenario_start_weight": scenario_weights[ticker],
                     "holding_return": holding_total[ticker],
                     "return_contribution": contribution[ticker],
                 }

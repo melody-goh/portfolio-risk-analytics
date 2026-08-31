@@ -8,7 +8,7 @@ import yfinance as yf
 
 
 def latest_possible_end_date(today: date | None = None) -> str:
-    """Return an exclusive end date intended to include the latest completed US session."""
+    """Return a yfinance-style exclusive end date; this does not validate market close."""
     today = today or date.today()
     return (today + timedelta(days=1)).isoformat()
 

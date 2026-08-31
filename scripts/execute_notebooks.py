@@ -22,6 +22,10 @@ def main() -> None:
         notebook = nbformat.read(path, as_version=4)
         client = NotebookClient(notebook, timeout=120, kernel_name="python3")
         client.execute(cwd=ROOT)
+        for cell in notebook.cells:
+            metadata = cell.get("metadata", {})
+            metadata.pop("execution", None)
+            cell["metadata"] = metadata
         nbformat.write(notebook, path)
         print(f"executed {path.relative_to(ROOT)}")
 
