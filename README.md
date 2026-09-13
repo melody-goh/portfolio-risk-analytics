@@ -56,7 +56,7 @@ The portfolio's maximum drawdown was -18.1%, compared with SPY's -24.5%. In the 
 
 ![Portfolio vs SPY cumulative performance](outputs/figures/cumulative_performance.png)
 
-The portfolio's realised excess total return versus SPY was 54.2%. Its Sharpe ratio was 1.16 and Sortino ratio was 1.70, using a 2% annual risk-free-rate assumption.
+The portfolio's realised excess total return versus SPY was 54.2 percentage points. Its Sharpe ratio was 1.16 and Sortino ratio was 1.70, using a 2% annual risk-free-rate assumption.
 
 ![Rolling 12-month returns](outputs/figures/rolling_12m_returns.png)
 
@@ -103,9 +103,9 @@ Historical daily VaR was 1.6% at 95% confidence and 2.7% at 99% confidence. CVaR
 
 | scenario                | start      | end        | portfolio_return   | benchmark_return   | relative_return   |
 |:------------------------|:-----------|:-----------|:-------------------|:-------------------|:------------------|
-| 2022 rate shock         | 2022-01-03 | 2022-10-14 | -13.1%             | -23.8%             | 10.7%             |
-| Regional banking stress | 2023-03-08 | 2023-03-24 | -0.5%              | -0.3%              | -0.2%             |
-| 2025 tariff sell-off    | 2025-04-02 | 2025-04-08 | -12.0%             | -11.5%             | -0.5%             |
+| 2022 rate shock         | 2022-01-03 | 2022-10-14 | -13.1%             | -23.8%             | 10.7 pp           |
+| Regional banking stress | 2023-03-08 | 2023-03-24 | -0.5%              | -0.3%              | -0.2 pp           |
+| 2025 tariff sell-off    | 2025-04-02 | 2025-04-08 | -12.0%             | -11.5%             | -0.5 pp           |
 
 | scenario                | interpretation                                                                                                                  |
 |:------------------------|:--------------------------------------------------------------------------------------------------------------------------------|
@@ -136,6 +136,7 @@ This is analytical interpretation, not personalised investment advice.
 ## Methodology & Assumptions
 
 - Data source: adjusted close prices from `yfinance`, cached locally when the pipeline runs.
+- Input validation: the pipeline checks duplicate tickers, date ordering, required columns, benchmark availability and post-cleaning data completeness before calculating returns.
 - Analysis period: 2021-01-04 to 2026-08-27. The end date is fixed to avoid including potentially incomplete later observations from the local cache.
 - Return frequency: daily simple returns.
 - Annualisation: 252 trading days.
@@ -168,6 +169,8 @@ outputs/                 Generated figures and summary tables
 tests/                   Focused tests for critical calculations
 scripts/run_analysis.py  End-to-end reproducible pipeline
 ```
+
+The generated `outputs/data_quality_summary.csv` records column coverage, missing values before cleaning, forward-filled values, dropped rows and date-alignment checks.
 
 ## Reproducing The Analysis
 

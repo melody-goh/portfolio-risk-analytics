@@ -103,7 +103,8 @@ def exposure_summary(
 def build_analysis() -> dict[str, pd.DataFrame]:
     tickers = list(HOLDINGS) + [BENCHMARK]
     raw_prices = download_adjusted_prices(tickers, START_DATE, cache_path=ROOT / "data" / "adjusted_prices.csv")
-    prices = clean_price_data(raw_prices, BENCHMARK).loc[:ANALYSIS_END_DATE]
+    analysis_raw_prices = raw_prices.loc[:ANALYSIS_END_DATE]
+    prices = clean_price_data(analysis_raw_prices, BENCHMARK, expected_tickers=tickers)
     returns = returns_from_prices(prices)
 
     weights = equal_weights()
@@ -153,7 +154,7 @@ def build_analysis() -> dict[str, pd.DataFrame]:
     corr = asset_returns.corr()
     corr.to_csv(OUTPUTS / "correlation_matrix.csv")
 
-    quality = data_quality_summary(prices, returns)
+    quality = data_quality_summary(analysis_raw_prices, prices, returns, tickers, BENCHMARK)
     quality.to_csv(OUTPUTS / "data_quality_summary.csv", index=False)
 
     active = port_returns - benchmark_returns
@@ -200,6 +201,16 @@ def build_analysis() -> dict[str, pd.DataFrame]:
             "check": "return_contribution_reconciles",
             "value": float(ret_contrib["return_contribution"].sum() - metrics_total_return(summary)),
             "pass": bool(np.isclose(ret_contrib["return_contribution"].sum(), metrics_total_return(summary))),
+        },
+        {
+            "check": "price_return_row_reconciliation",
+            "value": len(prices) - len(returns),
+            "pass": bool(len(prices) == len(returns) + 1),
+        },
+        {
+            "check": "no_missing_prices_after_cleaning",
+            "value": int(prices.isna().sum().sum()),
+            "pass": bool(prices.notna().all().all()),
         },
     ]
     sanity = pd.DataFrame(sanity_rows)
@@ -273,7 +284,7 @@ def build_readme(results: dict[str, pd.DataFrame]) -> None:
     scenarios_display = scenarios.assign(
         portfolio_return=scenarios["portfolio_return"].map(lambda x: pct(x)),
         benchmark_return=scenarios["benchmark_return"].map(lambda x: pct(x)),
-        relative_return=scenarios["relative_return"].map(lambda x: pct(x)),
+        relative_return=scenarios["relative_return"].map(lambda x: pp_short(x)),
     )[["scenario", "start", "end", "portfolio_return", "benchmark_return", "relative_return"]]
     stress_contributors = (
         scenario_holdings.sort_values(["scenario", "return_contribution"])
@@ -347,7 +358,7 @@ The portfolio's maximum drawdown was {pct(metrics['max_drawdown'])}, compared wi
 
 ![Portfolio vs SPY cumulative performance](outputs/figures/cumulative_performance.png)
 
-The portfolio's realised excess total return versus SPY was {pct(metrics['excess_total_return_vs_spy'])}. Its Sharpe ratio was {num(metrics['sharpe_ratio'])} and Sortino ratio was {num(metrics['sortino_ratio'])}, using a {pct(RISK_FREE_RATE, 0)} annual risk-free-rate assumption.
+The portfolio's realised excess total return versus SPY was {pp(metrics['excess_total_return_vs_spy'])}. Its Sharpe ratio was {num(metrics['sharpe_ratio'])} and Sortino ratio was {num(metrics['sortino_ratio'])}, using a {pct(RISK_FREE_RATE, 0)} annual risk-free-rate assumption.
 
 ![Rolling 12-month returns](outputs/figures/rolling_12m_returns.png)
 
@@ -405,6 +416,7 @@ This is analytical interpretation, not personalised investment advice.
 ## Methodology & Assumptions
 
 - Data source: adjusted close prices from `yfinance`, cached locally when the pipeline runs.
+- Input validation: the pipeline checks duplicate tickers, date ordering, required columns, benchmark availability and post-cleaning data completeness before calculating returns.
 - Analysis period: {prices.index.min().date()} to {prices.index.max().date()}. The end date is fixed to avoid including potentially incomplete later observations from the local cache.
 - Return frequency: daily simple returns.
 - Annualisation: 252 trading days.
@@ -437,6 +449,8 @@ outputs/                 Generated figures and summary tables
 tests/                   Focused tests for critical calculations
 scripts/run_analysis.py  End-to-end reproducible pipeline
 ```
+
+The generated `outputs/data_quality_summary.csv` records column coverage, missing values before cleaning, forward-filled values, dropped rows and date-alignment checks.
 
 ## Reproducing The Analysis
 

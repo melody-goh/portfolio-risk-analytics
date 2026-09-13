@@ -4,3 +4,5 @@ risk_contribution_pct_sum,1.0,True
 cvar_95_ge_var_95,0.006468809884652158,True
 cvar_99_ge_var_99,0.007712729903572302,True
 return_contribution_reconciles,2.1316282072803006e-14,True
+price_return_row_reconciliation,1.0,True
+no_missing_prices_after_cleaning,0.0,True

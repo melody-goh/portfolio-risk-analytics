@@ -1,6 +1,16 @@
-check,value
-first_price_date,2021-01-04
-last_price_date,2026-08-27
-price_observations,1419
-return_observations,1418
-max_missing_ratio_after_cleaning,0.0
+check,value,note
+expected_columns_present,True,All requested securities and benchmark are present.
+benchmark_present,True,Benchmark is available after cleaning.
+first_price_date,2021-01-04,First aligned adjusted-price observation.
+last_price_date,2026-08-27,Last aligned adjusted-price observation.
+price_observations,1419,Aligned price rows after cleaning.
+return_observations,1418,Daily return rows after price-to-return conversion.
+raw_missing_values,0,Missing values before forward-fill and row dropping.
+max_raw_missing_ratio,0.0,Highest raw missing ratio across requested columns.
+values_forward_filled,0,Values filled using forward-fill with limit=2.
+rows_dropped_after_fill,0,Rows still incomplete after limited forward-fill.
+max_missing_ratio_after_cleaning,0.0,Should be 0 after common-date alignment.
+price_return_row_reconciliation,True,Return rows should equal cleaned price rows minus one.
+returns_dates_unique,True,Return index has no duplicate trading dates.
+cleaned_price_dates_unique,True,Cleaned price index has no duplicate trading dates.
+returns_aligned_to_cleaned_prices,True,Returns share cleaned price dates except the first price-only date.
