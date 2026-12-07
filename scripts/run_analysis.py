@@ -157,7 +157,6 @@ def build_analysis() -> dict[str, pd.DataFrame]:
     quality = data_quality_summary(analysis_raw_prices, prices, returns, tickers, BENCHMARK)
     quality.to_csv(OUTPUTS / "data_quality_summary.csv", index=False)
 
-    active = port_returns - benchmark_returns
     rolling = pd.concat(
         [
             rolling_return(port_returns, 252),
@@ -322,6 +321,8 @@ def build_readme(results: dict[str, pd.DataFrame]) -> None:
 
     readme = f"""# Portfolio Risk & Performance Analytics
 
+[![tests](https://github.com/melody-goh/portfolio-risk-analytics/actions/workflows/tests.yml/badge.svg)](https://github.com/melody-goh/portfolio-risk-analytics/actions/workflows/tests.yml)
+
 This project analyses whether a 10-stock US large-cap portfolio generated sufficient return for the risks it took, where those risks came from, and how portfolio construction affected the result. The implementation uses Python, but the focus is investment analysis rather than metric collection.
 
 ## Investment Question
@@ -413,6 +414,10 @@ Largest negative holding contributors by scenario:
 
 This is analytical interpretation, not personalised investment advice.
 
+## Momentum Strategy Backtest
+
+[BACKTEST.md](BACKTEST.md) moves from evaluating one portfolio to testing an investment rule: a monthly-rebalanced 12-1 momentum strategy across about 100 large-cap US stocks from 2005, net of trading costs, measured against an equal-weight portfolio of the same stocks. It covers look-ahead and survivorship bias, statistical significance, cost sensitivity, and the strategy's sector and beta exposures, and applies the risk-contribution method above to the strategy's holdings.
+
 ## Methodology & Assumptions
 
 - Data source: adjusted close prices from `yfinance`, cached locally when the pipeline runs.
@@ -444,10 +449,12 @@ The highest-value next extension would compare this buy-and-hold portfolio with 
 ```text
 data/                    Local yfinance cache, excluded from Git
 notebooks/               Executed analytical notebooks
-src/                     Reusable data, portfolio, metrics and visualisation code
+src/                     Reusable data, portfolio, metrics, signal, backtest and visualisation code
 outputs/                 Generated figures and summary tables
-tests/                   Focused tests for critical calculations
-scripts/run_analysis.py  End-to-end reproducible pipeline
+outputs/backtest/        Momentum backtest tables, figures and run metadata
+tests/                   Focused tests for critical calculations and backtest mechanics
+scripts/run_analysis.py  End-to-end reproducible pipeline for this analysis
+scripts/run_backtest.py  End-to-end pipeline for the momentum backtest and BACKTEST.md
 ```
 
 The generated `outputs/data_quality_summary.csv` records column coverage, missing values before cleaning, forward-filled values, dropped rows and date-alignment checks.
@@ -459,6 +466,7 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 python scripts/run_analysis.py
+python scripts/run_backtest.py
 python scripts/execute_notebooks.py
 pytest
 ```

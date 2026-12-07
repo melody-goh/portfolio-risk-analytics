@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import yfinance as yf
 
@@ -152,3 +153,72 @@ def data_quality_summary(
         ("returns_aligned_to_cleaned_prices", aligned, "Returns share cleaned price dates except the first price-only date."),
     ]
     return pd.DataFrame(rows, columns=["check", "value", "note"])
+
+
+def clean_panel_prices(
+    prices: pd.DataFrame,
+    required: list[str],
+    history_cutoffs: dict[str, str] | None = None,
+    fill_limit: int = 5,
+) -> pd.DataFrame:
+    """Clean a price panel whose members started trading on different dates.
+
+    Unlike clean_price_data, rows are never dropped. Missing values before a stock's first
+    price mean it was not yet listed. Interior gaps are forward-filled up to fill_limit days;
+    longer gaps stay missing so a backtest holding that stock fails instead of assuming a
+    flat price.
+    """
+    if prices.empty:
+        raise ValueError("Price data is empty.")
+
+    prices = prices.copy().sort_index()
+    prices = prices[~prices.index.duplicated(keep="last")].dropna(how="all")
+
+    empty = sorted(prices.columns[prices.isna().all()])
+    if empty:
+        raise ValueError(f"No price data returned for: {empty}")
+    missing_required = sorted(set(required) - set(prices.columns))
+    if missing_required:
+        raise ValueError(f"Required series missing from price data: {missing_required}")
+
+    for ticker, first_date in (history_cutoffs or {}).items():
+        if ticker in prices.columns:
+            prices.loc[prices.index < pd.Timestamp(first_date), ticker] = np.nan
+
+    cleaned = prices.ffill(limit=fill_limit)
+    incomplete = [ticker for ticker in required if cleaned[ticker].isna().any()]
+    if incomplete:
+        raise ValueError(f"Required series still incomplete after cleaning: {incomplete}")
+    return cleaned
+
+
+def panel_quality_report(
+    raw_prices: pd.DataFrame,
+    cleaned_prices: pd.DataFrame,
+    move_threshold: float = 0.5,
+) -> pd.DataFrame:
+    """Per-ticker coverage and a screen for daily moves large enough to warrant a manual check."""
+    rows = []
+    returns = cleaned_prices.pct_change(fill_method=None)
+    for ticker in cleaned_prices.columns:
+        raw = raw_prices[ticker]
+        clean = cleaned_prices[ticker]
+        first, last = raw.first_valid_index(), raw.last_valid_index()
+        raw_interior = raw.loc[first:last]
+        clean_interior = clean.loc[clean.first_valid_index():clean.last_valid_index()]
+        moves = returns[ticker].dropna()
+        largest = moves.abs().idxmax()
+        rows.append(
+            {
+                "ticker": ticker,
+                "first_raw_price": first.date().isoformat(),
+                "first_usable_price": clean.first_valid_index().date().isoformat(),
+                "last_price": last.date().isoformat(),
+                "interior_missing_raw": int(raw_interior.isna().sum()),
+                "interior_missing_after_fill": int(clean_interior.isna().sum()),
+                "largest_daily_move": float(moves.loc[largest]),
+                "largest_move_date": largest.date().isoformat(),
+                "flagged_for_review": bool(abs(moves.loc[largest]) > move_threshold),
+            }
+        )
+    return pd.DataFrame(rows)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 
 import matplotlib
@@ -9,6 +10,8 @@ import pandas as pd
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+from matplotlib.colors import Colormap, LinearSegmentedColormap
+from matplotlib.ticker import FuncFormatter
 
 plt.style.use("seaborn-v0_8-whitegrid")
 
@@ -253,4 +256,146 @@ def plot_stress_scenarios(scenarios: pd.DataFrame, path: str | Path) -> None:
     ax.tick_params(axis="x", rotation=20)
     _label_grouped_bars(ax)
     _format_axis(ax)
+    _save(fig, path)
+
+
+SERIES_COLORS = {
+    "Momentum": "#257de0",
+    "Equal weight": "#f47230",
+    "SPY": "#8a8f98",
+}
+
+
+def _series_colors(columns: pd.Index) -> list[str]:
+    return [SERIES_COLORS.get(column, COLORS["neutral"]) for column in columns]
+
+
+def _label_line_ends(ax: plt.Axes, data: pd.DataFrame, text: Callable[[float], str]) -> None:
+    for column in data.columns:
+        last = data[column].dropna()
+        ax.annotate(
+            text(last.iloc[-1]),
+            xy=(last.index[-1], last.iloc[-1]),
+            xytext=(8, 0),
+            textcoords="offset points",
+            va="center",
+            fontsize=9,
+            fontweight="bold",
+            color=COLORS["text"],
+        )
+
+
+def plot_backtest_growth(returns: pd.DataFrame, path: str | Path) -> None:
+    fig, ax = plt.subplots(figsize=(9, 5))
+    wealth = (1 + returns).cumprod()
+    wealth.plot(ax=ax, color=_series_colors(wealth.columns), linewidth=2.0, logy=True)
+    ax.set_title("Growth of $1 after costs (log scale)")
+    ax.set_ylabel("Value of $1 invested")
+    ax.set_xlabel("")
+    ax.yaxis.set_major_formatter(FuncFormatter(lambda y, _: f"${y:g}"))
+    ax.legend(frameon=False)
+    _label_line_ends(ax, wealth, lambda v: f"${v:.1f}")
+    _format_axis(ax)
+    _save(fig, path)
+
+
+def plot_backtest_drawdowns(returns: pd.DataFrame, path: str | Path) -> None:
+    fig, ax = plt.subplots(figsize=(9, 4.5))
+    wealth = (1 + returns).cumprod()
+    drawdowns = (wealth / wealth.cummax() - 1) * 100
+    drawdowns.plot(ax=ax, color=_series_colors(drawdowns.columns), linewidth=1.6)
+    ax.set_title("Drawdown from previous peak")
+    ax.set_ylabel("Drawdown (%)")
+    ax.set_xlabel("")
+    ax.legend(frameon=False, loc="lower left")
+    _format_axis(ax)
+    _save(fig, path)
+
+
+def plot_calendar_active_returns(active: pd.Series, path: str | Path) -> None:
+    fig, ax = plt.subplots(figsize=(10, 4.5))
+    values = active * 100
+    ax.bar(values.index.astype(str), values, color=SERIES_COLORS["Momentum"], width=0.7)
+    ax.axhline(0, color=COLORS["neutral"], linewidth=0.9)
+    ax.set_title("Calendar-year return: momentum minus equal weight")
+    ax.set_ylabel("Percentage points")
+    ax.tick_params(axis="x", rotation=90)
+    _format_axis(ax)
+    offset = (ax.get_ylim()[1] - ax.get_ylim()[0]) * 0.015
+    for patch, value in zip(ax.patches, values, strict=True):
+        y = value + offset if value >= 0 else value - offset
+        ax.text(patch.get_x() + patch.get_width() / 2, y, f"{value:+.0f}", ha="center", va="bottom" if value >= 0 else "top", fontsize=8, color=COLORS["text"])
+    _save(fig, path)
+
+
+def plot_cost_sensitivity(costs: pd.DataFrame, breakeven_bps: float, assumed_bps: float, path: str | Path) -> None:
+    fig, ax = plt.subplots(figsize=(8, 4.5))
+    active = costs["active_cagr"] * 100
+    ax.plot(costs["cost_bps"], active, color=SERIES_COLORS["Momentum"], linewidth=2.0, marker="o", markersize=6)
+    ax.axhline(0, color=COLORS["neutral"], linewidth=0.9)
+    ax.axvline(assumed_bps, color=COLORS["grid"], linewidth=6, zorder=0)
+    ax.annotate(f"base case {assumed_bps:g} bps", xy=(assumed_bps, active.max()), xytext=(6, 0), textcoords="offset points", fontsize=9, color=COLORS["text"])
+    if np.isfinite(breakeven_bps) and breakeven_bps > 0:
+        ax.scatter([breakeven_bps], [0], s=50, color=COLORS["text"], zorder=3)
+        ax.annotate(f"break-even {breakeven_bps:.0f} bps", xy=(breakeven_bps, 0), xytext=(6, 8), textcoords="offset points", fontsize=9, color=COLORS["text"])
+    ax.set_title("Momentum CAGR minus equal-weight CAGR by trading cost")
+    ax.set_xlabel("Cost per unit of notional traded (bps)")
+    ax.set_ylabel("Percentage points per year")
+    _format_axis(ax)
+    _save(fig, path)
+
+
+def plot_rolling_beta(betas: pd.DataFrame, path: str | Path, shade: tuple[str, str] | None = None) -> None:
+    fig, ax = plt.subplots(figsize=(9, 4.5))
+    betas.plot(ax=ax, color=_series_colors(betas.columns), linewidth=1.6)
+    ax.axhline(1, color=COLORS["neutral"], linewidth=0.9, linestyle="--")
+    if shade is not None:
+        start, end = pd.Timestamp(shade[0]), pd.Timestamp(shade[1]) + pd.offsets.MonthEnd(0)
+        ax.axvspan(start, end, color=COLORS["grid"], zorder=0)
+        ax.annotate("worst 3-month\nunderperformance", xy=(end, ax.get_ylim()[1]), xytext=(4, -4), textcoords="offset points", va="top", fontsize=8.5, color=COLORS["text"])
+    ax.set_title("Rolling 6-month beta to SPY")
+    ax.set_ylabel("Beta")
+    ax.set_xlabel("")
+    ax.legend(frameon=False, loc="lower left")
+    _format_axis(ax)
+    _save(fig, path)
+
+
+def _diverging_cmap() -> Colormap:
+    return LinearSegmentedColormap.from_list(
+        "active", [SERIES_COLORS["Equal weight"], "#efefef", SERIES_COLORS["Momentum"]]
+    )
+
+
+def plot_robustness_grid(grid: pd.DataFrame, path: str | Path) -> None:
+    table = grid.pivot(index="lookback_months", columns="top_n", values="active_cagr_vs_equal_weight") * 100
+    limit = float(np.abs(table.to_numpy()).max())
+    fig, ax = plt.subplots(figsize=(6.5, 4.5))
+    image = ax.imshow(table, cmap=_diverging_cmap(), vmin=-limit, vmax=limit)
+    ax.set_xticks(range(len(table.columns)), [f"Top {n}" for n in table.columns])
+    ax.set_yticks(range(len(table.index)), [f"{m}-1 month" for m in table.index])
+    for i, lookback in enumerate(table.index):
+        for j, top_n in enumerate(table.columns):
+            ax.text(j, i, f"{table.loc[lookback, top_n]:+.1f}", ha="center", va="center", fontsize=10, color=COLORS["text"])
+    headline = grid[grid["headline"]].iloc[0]
+    row, col = list(table.index).index(headline["lookback_months"]), list(table.columns).index(headline["top_n"])
+    ax.add_patch(plt.Rectangle((col - 0.5, row - 0.5), 1, 1, fill=False, edgecolor=COLORS["text"], linewidth=2))
+    ax.set_title("Net CAGR vs equal weight (pp), outlined cell is the headline spec")
+    ax.grid(False)
+    fig.colorbar(image, ax=ax, shrink=0.8, label="Percentage points per year")
+    _save(fig, path)
+
+
+def plot_sector_tilts(tilts: pd.Series, path: str | Path) -> None:
+    fig, ax = plt.subplots(figsize=(8, 5))
+    values = tilts.sort_values() * 100
+    colors = [SERIES_COLORS["Momentum"] if v >= 0 else SERIES_COLORS["Equal weight"] for v in values]
+    ax.barh(values.index, values, color=colors, height=0.65)
+    ax.axvline(0, color=COLORS["neutral"], linewidth=0.9)
+    span = values.max() - values.min()
+    ax.set_xlim(values.min() - span * 0.15, values.max() + span * 0.15)
+    ax.set_title("Average sector weight: momentum minus equal weight")
+    ax.set_xlabel("Percentage points")
+    _format_axis(ax)
+    _label_barh(ax, values, suffix=" pp")
     _save(fig, path)
