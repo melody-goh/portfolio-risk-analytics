@@ -240,9 +240,16 @@ def build_analysis() -> dict[str, pd.DataFrame]:
 def backtest_highlights() -> list[str]:
     """Headline backtest findings for the README, if scripts/run_backtest.py has been run."""
     backtest = OUTPUTS / "backtest"
-    relative_path, factors_path, power_path = (backtest / name for name in ("relative_performance.csv", "factor_exposures.csv", "power.csv"))
-    if not (relative_path.exists() and factors_path.exists() and power_path.exists()):
+    names = ("relative_performance.csv", "factor_exposures.csv", "power.csv", "sector_relative_comparison.csv")
+    relative_path, factors_path, power_path, sector_path = (backtest / name for name in names)
+    if not all(path.exists() for path in (relative_path, factors_path, power_path, sector_path)):
         return []
+    sector = pd.read_csv(sector_path, index_col="strategy")
+    headline, sector_relative = sector.loc["Momentum"], sector.loc["Sector-relative momentum"]
+    overweight = pd.read_csv(backtest / "sector_tilts.csv", index_col=0)["average_active_weight"].idxmax()
+    total = headline["allocation_effect"] + headline["selection_effect"]
+    sector_label = "Stock selection, not sector rotation" if abs(headline["allocation_effect"]) < 0.25 * abs(total) else "Sector attribution"
+    verdict = "still short of significance" if abs(sector_relative["nw_tstat"]) < 1.96 else "significant only before allowing for the other variants tested"
     power = pd.read_csv(power_path, index_col="measure")["value"]
     relative = pd.read_csv(relative_path, index_col="comparison").loc["Momentum vs equal weight"]
     factors = pd.read_csv(factors_path).set_index(["series", "term"])
@@ -251,6 +258,7 @@ def backtest_highlights() -> list[str]:
     ew_alpha = factors.loc[("Equal weight", "alpha")]
     return [
         f"- **Momentum backtest:** beat an equal-weight portfolio of the same stocks by {relative['cagr_difference'] * 100:.1f} pp a year after trading costs, but the edge is not statistically significant (Newey-West t = {relative['nw_tstat']:.2f}), and a power calculation shows the {power['sample_years']:.0f}-year sample could only have reliably detected an edge above about {power['minimum_detectable_edge'] * 100:.1f} pp a year. A four-factor regression confirms the strategy captures the standard momentum factor (loading {umd['coef']:.2f}, t = {umd['t_stat']:.1f}) and leaves no alpha beyond it ({spread_alpha['coef'] * 100:.1f}% a year, t = {spread_alpha['t_stat']:.2f}).",
+        f"- **{sector_label}:** a Brinson-Fachler attribution splits the {total * 100:.1f} pp a year of active return before costs into {headline['allocation_effect'] * 100:+.1f} pp from sector allocation and {headline['selection_effect'] * 100:+.1f} pp from stock selection, despite a persistent {overweight} overweight. Ranking stocks against their own sector instead cut sector concentration by {1 - sector_relative['sector_deviation'] / headline['sector_deviation']:.0%} and raised the edge to {sector_relative['cagr_difference'] * 100:.1f} pp (t = {sector_relative['nw_tstat']:.2f}), {verdict}.",
         f"- **Survivorship bias, estimated:** an equal-weight portfolio of today's large caps shows {ew_alpha['coef'] * 100:.1f}% a year of alpha (t = {ew_alpha['t_stat']:.1f}) that standard factors do not explain when tested back to 2005, most likely the gain from knowing in hindsight which companies would grow largest.",
     ]
 
@@ -439,7 +447,7 @@ This is analytical interpretation, not personalised investment advice.
 
 ## Momentum Strategy Backtest
 
-[BACKTEST.md](BACKTEST.md) moves from evaluating one portfolio to testing an investment rule: a monthly-rebalanced 12-1 momentum strategy across about 100 large-cap US stocks from 2005, net of trading costs, measured against an equal-weight portfolio of the same stocks. It covers look-ahead and survivorship bias, statistical significance, cost sensitivity, and the strategy's sector and beta exposures, and applies the risk-contribution method above to the strategy's holdings.
+[BACKTEST.md](BACKTEST.md) moves from evaluating one portfolio to testing an investment rule: a monthly-rebalanced 12-1 momentum strategy across about 100 large-cap US stocks from 2005, net of trading costs, measured against an equal-weight portfolio of the same stocks. It covers look-ahead and survivorship bias, statistical significance, cost sensitivity, the strategy's sector and beta exposures, a sector attribution with a sector-relative variant, and applies the risk-contribution method above to the strategy's holdings.
 
 ## Methodology & Assumptions
 

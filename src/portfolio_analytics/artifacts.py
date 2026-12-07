@@ -13,6 +13,7 @@ import pandas as pd
 from portfolio_analytics.evaluation import monthly_returns
 from portfolio_analytics.study import EQUAL_WEIGHT, MOMENTUM, MarketData, Study
 from portfolio_analytics.visualisation import (
+    plot_active_return_attribution,
     plot_backtest_drawdowns,
     plot_backtest_growth,
     plot_calendar_active_returns,
@@ -40,6 +41,8 @@ def write_tables(study: Study, output_dir: Path) -> None:
     study.calendar.to_csv(output_dir / "calendar_year_returns.csv")
     study.robustness.to_csv(output_dir / "robustness_grid.csv", index=False)
     study.sector_tilts.to_csv(output_dir / "sector_tilts.csv")
+    study.attribution_by_sector.to_csv(output_dir / "sector_attribution.csv")
+    study.sector_comparison.to_csv(output_dir / "sector_relative_comparison.csv")
     study.latest_holdings.to_csv(output_dir / "latest_holdings_risk.csv")
     study.momentum.trades.to_csv(output_dir / "momentum_trades.csv", index=False)
     study.quality.to_csv(output_dir / "data_quality.csv", index=False)
@@ -56,6 +59,7 @@ def write_figures(study: Study, figure_dir: Path) -> None:
     plot_rolling_beta(study.betas, figure_dir / "rolling_beta.png", shade=(crash.start_month, crash.end_month))
     plot_robustness_grid(study.robustness, figure_dir / "robustness_grid.png")
     plot_sector_tilts(study.sector_tilts["average_active_weight"], figure_dir / "sector_tilts.png")
+    plot_active_return_attribution(study.attribution, figure_dir / "attribution.png")
 
 
 def write_metadata(study: Study, data: MarketData, output_dir: Path) -> None:

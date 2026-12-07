@@ -265,6 +265,53 @@ def equal_weight_group_returns(asset_returns: pd.DataFrame, groups: dict[str, st
     return asset_returns.T.groupby(labels).mean().T
 
 
+def brinson_attribution(
+    portfolio_weights: pd.DataFrame,
+    benchmark_weights: pd.DataFrame,
+    asset_returns: pd.DataFrame,
+    groups: dict[str, str],
+) -> pd.DataFrame:
+    """Daily Brinson-Fachler split of active return into sector allocation and stock selection.
+
+    Weights are end-of-day holdings, so each day's return is earned on the previous day's
+    weights. Allocation credits overweighting sectors that beat the benchmark as a whole;
+    selection credits holding stocks that beat the benchmark's stocks in the same sector
+    (the interaction term is included in selection). For every day the two sum exactly to
+    the portfolio's return minus the benchmark's, before costs.
+
+    Returns columns ("allocation", sector) and ("selection", sector).
+    """
+    tickers = sorted(set(portfolio_weights.columns) | set(benchmark_weights.columns))
+    dates = portfolio_weights.index.intersection(benchmark_weights.index)
+    held = portfolio_weights.reindex(index=dates, columns=tickers, fill_value=0.0).shift(1).iloc[1:]
+    benchmark = benchmark_weights.reindex(index=dates, columns=tickers, fill_value=0.0).shift(1).iloc[1:]
+    returns = asset_returns.reindex(index=held.index, columns=tickers).fillna(0.0)
+
+    labels = pd.Series(groups).reindex(tickers)
+    if labels.isna().any():
+        raise ValueError(f"No group for: {sorted(labels[labels.isna()].index)}")
+
+    def by_group(frame: pd.DataFrame) -> pd.DataFrame:
+        return frame.T.groupby(labels).sum().T
+
+    held_weight, benchmark_weight = by_group(held), by_group(benchmark)
+    if ((held_weight > 0) & (benchmark_weight <= 0)).any().any():
+        raise ValueError("The portfolio holds a sector the benchmark does not, so selection cannot be measured against it.")
+    benchmark_sector_return = by_group(benchmark * returns) / benchmark_weight.where(benchmark_weight > 0)
+    held_sector_return = (by_group(held * returns) / held_weight.where(held_weight > 0)).fillna(benchmark_sector_return)
+    benchmark_return = (benchmark * returns).sum(axis=1)
+
+    allocation = (held_weight - benchmark_weight) * benchmark_sector_return.sub(benchmark_return, axis=0)
+    selection = held_weight * (held_sector_return - benchmark_sector_return)
+    return pd.concat({"allocation": allocation.fillna(0.0), "selection": selection.fillna(0.0)}, axis=1)
+
+
+def active_sector_deviation(portfolio_weights: pd.DataFrame, benchmark_weights: pd.DataFrame, groups: dict[str, str]) -> pd.Series:
+    """Share of the portfolio that would have to move to match the benchmark's sector weights."""
+    difference = group_weights(portfolio_weights, groups) - group_weights(benchmark_weights.loc[portfolio_weights.index], groups)
+    return difference.abs().sum(axis=1) / 2
+
+
 @dataclass(frozen=True)
 class RegressionFit:
     coefficients: pd.DataFrame

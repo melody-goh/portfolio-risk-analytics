@@ -30,6 +30,8 @@ python scripts/run_analysis.py
 - `subperiods.csv` and `calendar_year_returns.csv`: performance by market regime and by year.
 - `robustness_grid.csv`: results across lookback lengths and portfolio sizes.
 - `sector_tilts.csv` and `latest_holdings_risk.csv`: sector exposure and risk contribution of current holdings.
+- `sector_attribution.csv`: average annual Brinson-Fachler allocation and selection effects by sector, before costs.
+- `sector_relative_comparison.csv`: the headline strategy and the sector-relative variant side by side.
 - `momentum_trades.csv`: every rebalance with turnover and names added or removed.
 - `data_quality.csv`: per-ticker coverage and large-move screen.
 - `run_metadata.json`: configuration, data hashes and package versions for the run.

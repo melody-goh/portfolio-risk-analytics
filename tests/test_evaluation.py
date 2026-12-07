@@ -4,7 +4,9 @@ import pytest
 
 from portfolio_analytics.data import cache_covers, spinoff_adjustment_check
 from portfolio_analytics.evaluation import (
+    active_sector_deviation,
     bonferroni_critical_value,
+    brinson_attribution,
     equal_weight_group_returns,
     minimum_detectable_edge,
     years_to_detect,
@@ -61,3 +63,53 @@ def test_spinoff_check_flags_a_missing_adjustment():
     assert not checks.loc["CLEAN", "suspicious"]
     assert checks.loc["BROKEN", "suspicious"]
     assert np.isclose(checks.loc["BROKEN", "largest_move"], -0.30)
+
+
+SECTORS = {"A": "Tech", "B": "Tech", "C": "Energy", "D": "Energy", "E": "Utilities"}
+
+
+def random_weights(rng: np.random.Generator, index: pd.DatetimeIndex, columns: list[str]) -> pd.DataFrame:
+    raw = pd.DataFrame(rng.uniform(size=(len(index), len(columns))), index=index, columns=columns)
+    return raw.div(raw.sum(axis=1), axis=0)
+
+
+def test_brinson_effects_add_up_to_daily_active_return():
+    rng = np.random.default_rng(3)
+    index = pd.bdate_range("2022-01-03", periods=40)
+    returns = pd.DataFrame(rng.normal(0, 0.02, size=(40, 5)), index=index, columns=list(SECTORS))
+    benchmark = random_weights(rng, index, list(SECTORS))
+    portfolio = random_weights(rng, index, ["A", "C", "D"]).reindex(columns=list(SECTORS), fill_value=0.0)
+
+    effects = brinson_attribution(portfolio, benchmark, returns, SECTORS)
+    active = ((portfolio - benchmark).shift(1) * returns).sum(axis=1).iloc[1:]
+
+    assert np.allclose(effects.sum(axis=1), active, atol=1e-12)
+    assert (effects[("selection", "Utilities")] == 0).all()
+
+
+def test_brinson_splits_a_pure_sector_bet_into_allocation_only():
+    index = pd.bdate_range("2022-01-03", periods=3)
+    returns = pd.DataFrame({"A": 0.02, "B": 0.02, "C": 0.0, "D": 0.0, "E": 0.0}, index=index)
+    benchmark = pd.DataFrame(0.2, index=index, columns=list(SECTORS))
+    portfolio = pd.DataFrame({"A": 0.5, "B": 0.5, "C": 0.0, "D": 0.0, "E": 0.0}, index=index)
+
+    effects = brinson_attribution(portfolio, benchmark, returns, SECTORS)
+
+    assert np.allclose(effects["selection"], 0.0)
+    assert np.allclose(effects["allocation"].sum(axis=1), 0.02 - 0.008)
+
+
+def test_brinson_rejects_holdings_in_a_sector_the_benchmark_does_not_hold():
+    index = pd.bdate_range("2022-01-03", periods=3)
+    returns = pd.DataFrame(0.01, index=index, columns=list(SECTORS))
+    benchmark = pd.DataFrame({"A": 0.5, "B": 0.5, "C": 0.0, "D": 0.0, "E": 0.0}, index=index)
+    portfolio = pd.DataFrame({"A": 0.5, "B": 0.0, "C": 0.5, "D": 0.0, "E": 0.0}, index=index)
+    with pytest.raises(ValueError, match="sector the benchmark does not"):
+        brinson_attribution(portfolio, benchmark, returns, SECTORS)
+
+
+def test_sector_deviation_is_half_the_absolute_gap_in_sector_weights():
+    index = pd.bdate_range("2022-01-03", periods=1)
+    benchmark = pd.DataFrame(0.2, index=index, columns=list(SECTORS))
+    portfolio = pd.DataFrame({"A": 0.5, "B": 0.5, "C": 0.0, "D": 0.0, "E": 0.0}, index=index)
+    assert active_sector_deviation(portfolio, benchmark, SECTORS).iloc[0] == pytest.approx(0.6)

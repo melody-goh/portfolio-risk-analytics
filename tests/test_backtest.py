@@ -13,10 +13,12 @@ from portfolio_analytics.evaluation import (
 )
 from portfolio_analytics.metrics import annualised_return
 from portfolio_analytics.signals import (
+    MomentumSpec,
     eligible_universe,
     equal_weights_of,
     momentum_scores,
     month_end_dates,
+    sector_relative_scores,
     top_n_equal_weights,
 )
 
@@ -81,6 +83,28 @@ def test_top_n_picks_highest_scores_and_skips_dates_without_enough_stocks():
     weights = top_n_equal_weights(scores, scores.notna(), top_n=2)
     assert list(weights.index) == [dates[0]]
     assert weights.loc[dates[0]].to_dict() == {"A": 0.0, "B": 0.5, "C": 0.5}
+
+
+def test_sector_relative_scores_subtract_the_average_of_eligible_peers():
+    index = pd.to_datetime(["2021-01-29"])
+    scores = pd.DataFrame({"A": [0.30], "B": [0.10], "C": [0.50], "D": [0.20], "E": [0.40]}, index=index)
+    eligible = pd.DataFrame({"A": [True], "B": [True], "C": [False], "D": [True], "E": [True]}, index=index)
+    sectors = {"A": "Tech", "B": "Tech", "C": "Tech", "D": "Energy", "E": "Utilities"}
+
+    relative = sector_relative_scores(scores, eligible, sectors).iloc[0]
+
+    assert relative["A"] == pytest.approx(0.10)
+    assert relative["B"] == pytest.approx(-0.10)
+    assert np.isnan(relative["C"])
+    assert relative["D"] == 0 and relative["E"] == 0
+
+
+def test_sector_relative_spec_requires_sector_labels():
+    prices = random_prices()
+    dates = month_end_dates(prices.index)
+    eligible = eligible_universe(prices, dates, min_history_months=12)
+    with pytest.raises(ValueError, match="sector"):
+        MomentumSpec(top_n=2, sector_relative=True).target_weights(prices, dates, eligible)
 
 
 def test_equal_weights_spread_across_eligible_names():

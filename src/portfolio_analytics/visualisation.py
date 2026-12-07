@@ -262,6 +262,8 @@ SERIES_COLORS = {
     "Momentum": "#257de0",
     "Equal weight": "#f47230",
     "SPY": "#8a8f98",
+    "Stock selection": "#00b894",
+    "Sector allocation": "#6a4ce2",
 }
 
 
@@ -398,4 +400,21 @@ def plot_sector_tilts(tilts: pd.Series, path: str | Path) -> None:
     ax.set_xlabel("Percentage points")
     _format_axis(ax)
     _label_barh(ax, values, suffix=" pp")
+    _save(fig, path)
+
+
+def plot_active_return_attribution(daily: pd.DataFrame, path: str | Path) -> None:
+    """Cumulative sum of the daily Brinson effects, so the two lines add up to the total active return."""
+    effects = daily.T.groupby(level=0).sum().T
+    cumulative = effects.rename(columns={"selection": "Stock selection", "allocation": "Sector allocation"}).cumsum() * 100
+    cumulative = cumulative[["Stock selection", "Sector allocation"]]
+    fig, ax = plt.subplots(figsize=(9, 4.5))
+    cumulative.plot(ax=ax, color=_series_colors(cumulative.columns), linewidth=2.0)
+    ax.axhline(0, color=COLORS["neutral"], linewidth=0.9)
+    ax.set_title("Momentum's active return before costs, split by source (cumulative)")
+    ax.set_ylabel("Percentage points")
+    ax.set_xlabel("")
+    ax.legend(frameon=False, loc="upper left")
+    _label_line_ends(ax, cumulative, lambda v: f"{v:+.0f} pp")
+    _format_axis(ax)
     _save(fig, path)

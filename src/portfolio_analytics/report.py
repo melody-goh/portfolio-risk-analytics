@@ -12,7 +12,7 @@ import math
 import pandas as pd
 
 from portfolio_analytics.formatting import num, pct, signed_pp
-from portfolio_analytics.study import EQUAL_WEIGHT, MOMENTUM, SPREAD, SPY, Study
+from portfolio_analytics.study import EQUAL_WEIGHT, MOMENTUM, SECTOR_RELATIVE, SPREAD, SPY, Study
 
 
 def build_report(study: Study, figures: str) -> str:
@@ -26,6 +26,7 @@ def build_report(study: Study, figures: str) -> str:
             _cost_section(study, figures),
             _regimes(study, figures),
             _exposures(study, figures),
+            _sector_attribution(study, figures),
             _robustness(study, figures),
             _bias_controls(study),
             _limitations(study),
@@ -318,9 +319,90 @@ def _exposures(study: Study, figures: str) -> str:
 
 ![Sector tilts]({figures}/sector_tilts.png)
 
-On average the strategy was overweight {over} by {tilts[over] * 100:.1f} pp and underweight {under} by {abs(tilts[under]) * 100:.1f} pp. {over_reading}, so part of the strategy's return is a sector bet. Without a sector-neutral version, this backtest cannot separate stock selection from sector rotation.
+On average the strategy was overweight {over} by {tilts[over] * 100:.1f} pp and underweight {under} by {abs(tilts[under]) * 100:.1f} pp. {over_reading}, so the tilt could explain part of the strategy's return. The next section measures how much it actually contributed.
 
 Applying the [risk contribution method](README.md#portfolio-risk--diversification) from the main analysis to the current {study.config.spec.top_n} holdings, using the trailing year of returns: {top_risk_sector} accounts for {pct(risk.loc[top_risk_sector, 'weight'], 0)} of capital but {pct(risk.loc[top_risk_sector, 'risk_contribution_pct'], 0)} of estimated volatility, and the three largest risk contributors ({', '.join(holdings.index[:3])}) account for {pct(holdings['risk_contribution_pct'].iloc[:3].sum(), 0)}. An equally weighted portfolio does not have equal risk, the same finding as in the main analysis."""
+
+
+def _sector_attribution(study: Study, figures: str) -> str:
+    comparison = study.sector_comparison
+    headline, relative = comparison.loc[MOMENTUM], comparison.loc[SECTOR_RELATIVE]
+    by_sector = study.attribution_by_sector
+    over = study.sector_tilts["average_active_weight"].idxmax()
+    total = headline["allocation_effect"] + headline["selection_effect"]
+    losers = by_sector["allocation"].nsmallest(2)
+    best_picks = by_sector["selection"].idxmax()
+    picks_note = ": the strategy picked the right stocks within the sector as well as overweighting it" if best_picks == over else ""
+
+    if abs(headline["allocation_effect"]) < 0.25 * abs(total):
+        allocation_reading = (
+            f"The sector tilts were mostly a by-product of ranking stocks rather than a source of return. The {over} overweight added "
+            f"{signed_pp(by_sector.loc[over, 'allocation'])} a year through allocation, but positioning in {_join(list(losers.index))} cost "
+            f"{abs(losers.sum()) * 100:.1f} pp, so across all sectors allocation netted out close to zero."
+        )
+    else:
+        allocation_reading = "Sector allocation accounts for a material share of the edge, so the headline result is partly a sector-rotation strategy."
+
+    sizes = pd.Series(dict(study.config.universe)).value_counts()
+    thin = sizes[sizes <= 3].sort_values()
+    thin_text = (
+        f" Some sectors are also thin, with three or fewer stocks in the universe: {_join([f'{sector} ({count})' for sector, count in thin.items()])}. "
+        "A peer average over two or three stocks is noisy, and a stock alone in its sector always scores zero."
+        if len(thin)
+        else ""
+    )
+    if headline["sector_deviation"] > 0:
+        deviation_change = 1 - relative["sector_deviation"] / headline["sector_deviation"]
+    else:
+        deviation_change = 0.0
+    beats_bonferroni = abs(relative["nw_tstat"]) > study.bonferroni_t
+    if beats_bonferroni:
+        relative_evidence = f"Its t-statistic of {relative['nw_tstat']:.2f} clears even the {study.bonferroni_t:.2f} threshold used for the robustness grid."
+    elif abs(relative["nw_tstat"]) >= 1.96:
+        relative_evidence = (
+            f"Its t-statistic of {relative['nw_tstat']:.2f} passes 1.96 but not the {study.bonferroni_t:.2f} needed once the other variants are counted, so it is not convincing on its own."
+        )
+    else:
+        relative_evidence = (
+            f"Its t-statistic of {relative['nw_tstat']:.2f} is higher than the headline's but still below 1.96, and well below the {study.bonferroni_t:.2f} "
+            f"needed once the other variants are counted."
+        )
+
+    table = pd.DataFrame(
+        {
+            "Net CAGR": comparison["cagr"].map(pct),
+            "Net CAGR minus equal weight": comparison["cagr_difference"].map(signed_pp),
+            "Newey-West t": comparison["nw_tstat"].map(num),
+            "Bootstrap 95% interval": [f"{signed_pp(lo)} to {signed_pp(hi)}" for lo, hi in zip(comparison["bootstrap_ci_low"], comparison["bootstrap_ci_high"], strict=True)],
+            "Tracking error": comparison["tracking_error"].map(pct),
+            "Sector allocation effect (before costs)": [f"{signed_pp(v)} (t = {t:.1f})" for v, t in zip(comparison["allocation_effect"], comparison["allocation_tstat"], strict=True)],
+            "Stock selection effect (before costs)": [f"{signed_pp(v)} (t = {t:.1f})" for v, t in zip(comparison["selection_effect"], comparison["selection_tstat"], strict=True)],
+            "Average sector weight away from equal weight": comparison["sector_deviation"].map(lambda x: pct(x, 0)),
+            "UMD loading of spread": [f"{v:.2f} (t = {t:.1f})" for v, t in zip(comparison["umd_loading"], comparison["umd_tstat"], strict=True)],
+            "Four-factor alpha of spread": [f"{pct(v)} (t = {t:.1f})" for v, t in zip(comparison["alpha"], comparison["alpha_tstat"], strict=True)],
+            "One-way turnover per year": comparison["annual_turnover"].map(lambda x: f"{x:.0%}"),
+        }
+    ).T
+
+    return f"""## Stock Selection Or Sector Rotation?
+
+This section was added after the first results showed the {over} tilt, so it is a follow-up question rather than part of the test fixed in advance. Moskowitz and Grinblatt (1999) found that much of the momentum effect is industry momentum: winning stocks tend to sit in winning industries. Two tools separate the two sources here.
+
+**Attribution.** Each day's active return against equal weight is split by sector with the Brinson-Fachler method. The *allocation* effect is the portfolio's overweight in a sector times how much that sector beat the whole universe that day; the *selection* effect is the portfolio's weight in a sector times how much its holdings beat that sector's equal-weight return. Summed over sectors, the two add up exactly to the daily active return before costs (a test checks this), so nothing is left unexplained. The effects are arithmetic and before costs, so they do not match the net CAGR differences, which are compounded and after costs.
+
+![Active return attribution]({figures}/attribution.png)
+
+Of the {total * 100:.1f} pp a year of active return before costs, sector allocation contributed {signed_pp(headline['allocation_effect'])} (t = {headline['allocation_tstat']:.1f}) and stock selection {signed_pp(headline['selection_effect'])} (t = {headline['selection_tstat']:.1f}). {allocation_reading} The largest selection effect was in {best_picks} ({signed_pp(by_sector.loc[best_picks, 'selection'])} a year){picks_note}.
+
+**Sector-relative momentum.** The second test changes the signal. Each stock is ranked on its {study.config.spec.lookback_months}-{study.config.spec.skip_months} return minus the average for eligible stocks in its own sector, so a stock ranks highly only if it beat its peers. Everything else (holdings, rebalancing, costs, benchmark) is unchanged.
+
+{_markdown(table.rename(columns={MOMENTUM: f"{MOMENTUM} (headline)"}))}
+
+Ranking within sectors cut the average sector weight away from equal weight by {deviation_change:.0%}, and the edge over equal weight was {signed_pp(relative['cagr_difference'])} a year against {signed_pp(headline['cagr_difference'])} for the headline strategy, with lower tracking error. {relative_evidence} It was also chosen after seeing the data, which makes it one more test on top of those in the robustness grid.
+
+The two strategies are close relatives. Their monthly spreads over equal weight have a correlation of {study.spread_correlation:.2f}, and the sector-relative spread still loads {relative['umd_loading']:.2f} on UMD (t = {relative['umd_tstat']:.1f}). The variant is the same momentum bet with less sector concentration, not a separate source of return.
+
+The sector-relative signal has two caveats. It removes sector from the ranking but does not fix sector weights: an equal-weight top-{study.config.spec.top_n} portfolio cannot match the benchmark's sector weights exactly.{thin_text}"""
 
 
 def _robustness(study: Study, figures: str) -> str:
@@ -413,7 +495,7 @@ def _limitations(study: Study) -> str:
 - One trading cost assumption for all stocks and dates. Real costs were higher in 2008 and are higher for larger trades.
 - Taxes and dividend timing are ignored. Dividends are included through adjusted prices.
 - The strategy is long-only, so it combines the momentum effect with full market exposure. Academic momentum factors are long-short.
-- No sector or beta neutralisation, so the result mixes stock selection with sector and market timing.
+- Nothing neutralises beta, and the sector-relative variant removes sectors from the ranking but does not hold sector weights fixed, so neither strategy is a pure stock-selection bet.
 - A cap-weighted benchmark of the same universe would need historical market capitalisations, which free data does not provide.{partial}"""
 
 

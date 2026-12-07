@@ -89,7 +89,7 @@ def test_study_is_deterministic(study_inputs):
 def test_report_renders_every_section_without_missing_values(study_inputs):
     _, _, study = study_inputs
     report = build_report(study, "figures")
-    for heading in ["## Result", "## Strategy", "## Is The Edge Real?", "## Does It Behave Like Momentum?", "## Trading Costs", "## Robustness", "## Bias Controls"]:
+    for heading in ["## Result", "## Strategy", "## Is The Edge Real?", "## Does It Behave Like Momentum?", "## Trading Costs", "## Stock Selection Or Sector Rotation?", "## Robustness", "## Bias Controls"]:
         assert heading in report
     assert not re.search(r"\bnan\b|\binf\b", report, flags=re.IGNORECASE)
     assert "{" not in report.replace("{:", "")
@@ -108,7 +108,7 @@ def test_artifacts_are_written(study_inputs, tmp_path):
     write_figures(study, tmp_path / "figures")
     write_metadata(study, data, tmp_path)
     assert (tmp_path / "performance.csv").exists()
-    assert len(list((tmp_path / "figures").glob("*.png"))) == 7
+    assert len(list((tmp_path / "figures").glob("*.png"))) == 8
     metadata = json.loads((tmp_path / "run_metadata.json").read_text())
     assert metadata["spec"]["top_n"] == 5
     assert len(metadata["input_hashes"]["prices"]) == 16

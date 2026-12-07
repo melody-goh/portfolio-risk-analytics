@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 import pandas as pd
@@ -10,18 +11,25 @@ class MomentumSpec:
     lookback_months: int = 12
     skip_months: int = 1
     top_n: int = 20
+    sector_relative: bool = False
 
     @property
     def label(self) -> str:
-        return f"{self.lookback_months}-{self.skip_months} top {self.top_n}"
+        suffix = " sector-relative" if self.sector_relative else ""
+        return f"{self.lookback_months}-{self.skip_months} top {self.top_n}{suffix}"
 
     def target_weights(
         self,
         prices: pd.DataFrame,
         signal_dates: pd.DatetimeIndex,
         eligible: pd.DataFrame,
+        sectors: Mapping[str, str] | None = None,
     ) -> pd.DataFrame:
         scores = momentum_scores(prices, signal_dates, self.lookback_months, self.skip_months)
+        if self.sector_relative:
+            if sectors is None:
+                raise ValueError("A sector-relative signal needs a sector for every stock.")
+            scores = sector_relative_scores(scores, eligible, sectors)
         return top_n_equal_weights(scores, eligible, self.top_n)
 
 
@@ -61,6 +69,21 @@ def eligible_universe(
     """
     monthly = prices.reindex(signal_dates)
     return monthly.notna() & monthly.shift(min_history_months).notna()
+
+
+def sector_relative_scores(scores: pd.DataFrame, eligible: pd.DataFrame, sectors: Mapping[str, str]) -> pd.DataFrame:
+    """Each stock's score minus the average score of the eligible stocks in its sector.
+
+    Ranking on this removes sector rotation from the signal: a stock is chosen for beating
+    its own sector, not for belonging to a sector that has done well. A stock alone in its
+    sector scores zero, since it says nothing about selection within that sector.
+    """
+    labels = pd.Series(sectors).reindex(scores.columns)
+    if labels.isna().any():
+        raise ValueError(f"No sector for: {sorted(labels[labels.isna()].index)}")
+    scores = scores.where(eligible)
+    sector_average = scores.T.groupby(labels).transform("mean").T
+    return scores - sector_average
 
 
 def top_n_equal_weights(scores: pd.DataFrame, eligible: pd.DataFrame, top_n: int) -> pd.DataFrame:

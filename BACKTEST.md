@@ -125,9 +125,41 @@ Momentum's market exposure is not a fixed property of the strategy. It inherits 
 
 ![Sector tilts](outputs/backtest/figures/sector_tilts.png)
 
-On average the strategy was overweight Information Technology by 6.5 pp and underweight Consumer Staples by 4.2 pp. Over the backtest, an equal-weighted basket of the universe's Information Technology stocks compounded at 21.2% a year against 15.9% for all stocks, so part of the strategy's return is a sector bet. Without a sector-neutral version, this backtest cannot separate stock selection from sector rotation.
+On average the strategy was overweight Information Technology by 6.5 pp and underweight Consumer Staples by 4.2 pp. Over the backtest, an equal-weighted basket of the universe's Information Technology stocks compounded at 21.2% a year against 15.9% for all stocks, so the tilt could explain part of the strategy's return. The next section measures how much it actually contributed.
 
 Applying the [risk contribution method](README.md#portfolio-risk--diversification) from the main analysis to the current 20 holdings, using the trailing year of returns: Information Technology accounts for 20% of capital but 45% of estimated volatility, and the three largest risk contributors (INTC, AMD, CAT) account for 41%. An equally weighted portfolio does not have equal risk, the same finding as in the main analysis.
+
+## Stock Selection Or Sector Rotation?
+
+This section was added after the first results showed the Information Technology tilt, so it is a follow-up question rather than part of the test fixed in advance. Moskowitz and Grinblatt (1999) found that much of the momentum effect is industry momentum: winning stocks tend to sit in winning industries. Two tools separate the two sources here.
+
+**Attribution.** Each day's active return against equal weight is split by sector with the Brinson-Fachler method. The *allocation* effect is the portfolio's overweight in a sector times how much that sector beat the whole universe that day; the *selection* effect is the portfolio's weight in a sector times how much its holdings beat that sector's equal-weight return. Summed over sectors, the two add up exactly to the daily active return before costs (a test checks this), so nothing is left unexplained. The effects are arithmetic and before costs, so they do not match the net CAGR differences, which are compounded and after costs.
+
+![Active return attribution](outputs/backtest/figures/attribution.png)
+
+Of the 2.7 pp a year of active return before costs, sector allocation contributed +0.0 pp (t = 0.0) and stock selection +2.7 pp (t = 1.6). The sector tilts were mostly a by-product of ranking stocks rather than a source of return. The Information Technology overweight added +0.4 pp a year through allocation, but positioning in Financials and Utilities cost 0.6 pp, so across all sectors allocation netted out close to zero. The largest selection effect was in Information Technology (+1.1 pp a year): the strategy picked the right stocks within the sector as well as overweighting it.
+
+**Sector-relative momentum.** The second test changes the signal. Each stock is ranked on its 12-1 return minus the average for eligible stocks in its own sector, so a stock ranks highly only if it beat its peers. Everything else (holdings, rebalancing, costs, benchmark) is unchanged.
+
+|                                              | Momentum (headline)   | Sector-relative momentum   |
+|:---------------------------------------------|:----------------------|:---------------------------|
+| Net CAGR                                     | 17.4%                 | 18.6%                      |
+| Net CAGR minus equal weight                  | +2.0 pp               | +3.2 pp                    |
+| Newey-West t                                 | 0.98                  | 1.64                       |
+| Bootstrap 95% interval                       | -2.2 pp to +5.9 pp    | -0.7 pp to +6.7 pp         |
+| Tracking error                               | 10.3%                 | 8.5%                       |
+| Sector allocation effect (before costs)      | +0.0 pp (t = 0.0)     | +0.5 pp (t = 1.1)          |
+| Stock selection effect (before costs)        | +2.7 pp (t = 1.6)     | +3.1 pp (t = 1.7)          |
+| Average sector weight away from equal weight | 32%                   | 19%                        |
+| UMD loading of spread                        | 0.47 (t = 14.7)       | 0.40 (t = 11.0)            |
+| Four-factor alpha of spread                  | 0.1% (t = 0.0)        | 0.9% (t = 0.9)             |
+| One-way turnover per year                    | 304%                  | 285%                       |
+
+Ranking within sectors cut the average sector weight away from equal weight by 41%, and the edge over equal weight was +3.2 pp a year against +2.0 pp for the headline strategy, with lower tracking error. Its t-statistic of 1.64 is higher than the headline's but still below 1.96, and well below the 2.77 needed once the other variants are counted. It was also chosen after seeing the data, which makes it one more test on top of those in the robustness grid.
+
+The two strategies are close relatives. Their monthly spreads over equal weight have a correlation of 0.90, and the sector-relative spread still loads 0.40 on UMD (t = 11.0). The variant is the same momentum bet with less sector concentration, not a separate source of return.
+
+The sector-relative signal has two caveats. It removes sector from the ranking but does not fix sector weights: an equal-weight top-20 portfolio cannot match the benchmark's sector weights exactly. Some sectors are also thin, with three or fewer stocks in the universe: Materials (1), Real Estate (2), Energy (3) and Utilities (3). A peer average over two or three stocks is noisy, and a stock alone in its sector always scores zero.
 
 ## Robustness
 
@@ -170,7 +202,7 @@ One specification, chosen in advance from the academic literature. There is no t
 - One trading cost assumption for all stocks and dates. Real costs were higher in 2008 and are higher for larger trades.
 - Taxes and dividend timing are ignored. Dividends are included through adjusted prices.
 - The strategy is long-only, so it combines the momentum effect with full market exposure. Academic momentum factors are long-short.
-- No sector or beta neutralisation, so the result mixes stock selection with sector and market timing.
+- Nothing neutralises beta, and the sector-relative variant removes sectors from the ranking but does not hold sector weights fixed, so neither strategy is a pure stock-selection bet.
 - A cap-weighted benchmark of the same universe would need historical market capitalisations, which free data does not provide.
 - 2026 covers January to November.
 

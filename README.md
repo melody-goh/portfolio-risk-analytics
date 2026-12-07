@@ -12,6 +12,7 @@ Two connected analyses of US large-cap equities, built as a reproducible Python 
 - **Risk concentration:** the 10 holdings started at equal weights, yet mega-cap growth names were 40.0% of capital and 55.1% of estimated volatility.
 - **Downside:** in the 2022 rate shock the portfolio returned -13.1% against -23.8% for SPY, with a beta of 0.84.
 - **Momentum backtest:** beat an equal-weight portfolio of the same stocks by 2.0 pp a year after trading costs, but the edge is not statistically significant (Newey-West t = 0.98), and a power calculation shows the 22-year sample could only have reliably detected an edge above about 6.2 pp a year. A four-factor regression confirms the strategy captures the standard momentum factor (loading 0.47, t = 14.7) and leaves no alpha beyond it (0.1% a year, t = 0.04).
+- **Stock selection, not sector rotation:** a Brinson-Fachler attribution splits the 2.7 pp a year of active return before costs into +0.0 pp from sector allocation and +2.7 pp from stock selection, despite a persistent Information Technology overweight. Ranking stocks against their own sector instead cut sector concentration by 41% and raised the edge to 3.2 pp (t = 1.64), still short of significance.
 - **Survivorship bias, estimated:** an equal-weight portfolio of today's large caps shows 4.5% a year of alpha (t = 7.2) that standard factors do not explain when tested back to 2005, most likely the gain from knowing in hindsight which companies would grow largest.
 - **Engineering:** an installable package with a command-line interface; tests cover look-ahead bias, trade timing, cost accounting and an offline end-to-end run of the full study; CI runs lint and tests on every push; dependencies are pinned and each run records content hashes of its input data.
 
@@ -148,7 +149,7 @@ This is analytical interpretation, not personalised investment advice.
 
 ## Momentum Strategy Backtest
 
-[BACKTEST.md](BACKTEST.md) moves from evaluating one portfolio to testing an investment rule: a monthly-rebalanced 12-1 momentum strategy across about 100 large-cap US stocks from 2005, net of trading costs, measured against an equal-weight portfolio of the same stocks. It covers look-ahead and survivorship bias, statistical significance, cost sensitivity, and the strategy's sector and beta exposures, and applies the risk-contribution method above to the strategy's holdings.
+[BACKTEST.md](BACKTEST.md) moves from evaluating one portfolio to testing an investment rule: a monthly-rebalanced 12-1 momentum strategy across about 100 large-cap US stocks from 2005, net of trading costs, measured against an equal-weight portfolio of the same stocks. It covers look-ahead and survivorship bias, statistical significance, cost sensitivity, the strategy's sector and beta exposures, a sector attribution with a sector-relative variant, and applies the risk-contribution method above to the strategy's holdings.
 
 ## Methodology & Assumptions
 

@@ -7,7 +7,7 @@ whole study can run offline on synthetic data in tests.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import numpy as np
@@ -22,8 +22,10 @@ from portfolio_analytics.data import (
     spinoff_adjustment_check,
 )
 from portfolio_analytics.evaluation import (
+    active_sector_deviation,
     bonferroni_critical_value,
     breakeven_cost_bps,
+    brinson_attribution,
     calendar_year_returns,
     daily_risk_free,
     equal_weight_group_returns,
@@ -55,6 +57,8 @@ from portfolio_analytics.universe import (
 
 MOMENTUM, EQUAL_WEIGHT, SPY = "Momentum", "Equal weight", "SPY"
 SPREAD = "Momentum minus equal weight"
+SECTOR_RELATIVE = "Sector-relative momentum"
+SECTOR_RELATIVE_SPREAD = "Sector-relative minus equal weight"
 BEFORE_COSTS = " before costs"
 
 PRICE_FILE, RATE_FILE, FACTOR_FILE = "universe_prices.csv", "risk_free.csv", "ff_factors_monthly.csv"
@@ -147,6 +151,11 @@ class Study:
     sector_cagr: pd.Series
     latest_holdings: pd.DataFrame
     latest_sector_risk: pd.DataFrame
+    sector_relative: BacktestResult
+    attribution: pd.DataFrame
+    attribution_by_sector: pd.DataFrame
+    sector_comparison: pd.DataFrame
+    spread_correlation: float
 
     @property
     def years(self) -> float:
@@ -217,6 +226,21 @@ def build_study(data: MarketData, config: StudyConfig) -> Study:
     robustness = _robustness_grid(config, stock_prices, asset_returns, signal_dates, eligible, start, returns[EQUAL_WEIGHT])
     latest_holdings, latest_sector_risk = _latest_risk(momentum, asset_returns, config.universe)
 
+    sector_spec = replace(config.spec, sector_relative=True)
+    sector_targets = sector_spec.target_weights(stock_prices, signal_dates, eligible, config.universe).loc[start:]
+    sector_relative = run_backtest(asset_returns, sector_targets, config.cost_bps, config.execution_lag, name=SECTOR_RELATIVE)
+    if not sector_relative.returns.index.equals(index):
+        raise ValueError("Sector-relative backtest does not cover the same dates as the headline backtest.")
+    sector_spread = (monthly_returns(sector_relative.returns) - monthly[EQUAL_WEIGHT]).rename(SECTOR_RELATIVE_SPREAD)
+    attribution = {
+        name: brinson_attribution(result.weights, equal_weight.weights, asset_returns, dict(config.universe))
+        for name, result in ((MOMENTUM, momentum), (SECTOR_RELATIVE, sector_relative))
+    }
+    factors = factor_exposures(monthly, data.factors, excess_of_risk_free=[MOMENTUM, EQUAL_WEIGHT, SPY], lags=config.nw_lags)
+    spread_factors = pd.concat(
+        [factors, factor_exposures(sector_spread.to_frame(), data.factors, excess_of_risk_free=[], lags=config.nw_lags)], ignore_index=True
+    )
+
     return Study(
         config=config,
         quality=quality,
@@ -230,7 +254,7 @@ def build_study(data: MarketData, config: StudyConfig) -> Study:
             returns[MOMENTUM], returns[EQUAL_WEIGHT], config.lag_choices, config.block_choices, config.n_bootstrap, config.seed
         ),
         power=_power(relative.loc["Momentum vs equal weight"], len(returns) / 252),
-        factors=factor_exposures(monthly, data.factors, excess_of_risk_free=[MOMENTUM, EQUAL_WEIGHT, SPY], lags=config.nw_lags),
+        factors=factors,
         spread_umd_correlation=float(monthly.loc[overlap, SPREAD].corr(data.factors.loc[overlap, "UMD"])),
         factor_months=(overlap.min().strftime("%Y-%m"), overlap.max().strftime("%Y-%m")),
         costs=_cost_grid(momentum, equal_weight, config.cost_grid_bps),
@@ -245,11 +269,65 @@ def build_study(data: MarketData, config: StudyConfig) -> Study:
         sector_cagr=_sector_cagr(asset_returns.loc[index], config.universe),
         latest_holdings=latest_holdings,
         latest_sector_risk=latest_sector_risk,
+        sector_relative=sector_relative,
+        attribution=attribution[MOMENTUM],
+        attribution_by_sector=_attribution_by_sector(attribution[MOMENTUM]),
+        sector_comparison=_sector_comparison(
+            {MOMENTUM: momentum, SECTOR_RELATIVE: sector_relative}, equal_weight, attribution, spread_factors, signal_dates, config
+        ),
+        spread_correlation=float(monthly[SPREAD].corr(sector_spread)),
     )
 
 
 def _review_notes(checks: pd.DataFrame, reviewed: Mapping[tuple[str, str], str]) -> list[str]:
     return [reviewed.get((ticker, day), "") for ticker, day in zip(checks["ticker"], checks["largest_move_date"], strict=True)]
+
+
+def _attribution_by_sector(daily: pd.DataFrame) -> pd.DataFrame:
+    """Average annual allocation and selection effect per sector, before costs."""
+    table = pd.DataFrame({effect: daily[effect].mean() * 252 for effect in ("allocation", "selection")})
+    table["total"] = table.sum(axis=1)
+    table.index.name = "sector"
+    return table.sort_values("total", ascending=False)
+
+
+def _sector_comparison(
+    strategies: dict[str, BacktestResult],
+    equal_weight: BacktestResult,
+    attribution: dict[str, pd.DataFrame],
+    spread_factors: pd.DataFrame,
+    signal_dates: pd.DatetimeIndex,
+    config: StudyConfig,
+) -> pd.DataFrame:
+    """Headline and sector-relative momentum side by side, each measured against equal weight."""
+    loadings = spread_factors.set_index(["series", "term"])
+    spreads = {MOMENTUM: SPREAD, SECTOR_RELATIVE: SECTOR_RELATIVE_SPREAD}
+    rows = {}
+    for name, result in strategies.items():
+        relative = _relative(result.returns, equal_weight.returns, config)
+        effects = attribution[name].T.groupby(level=0).sum().T.resample("ME").sum()
+        month_ends = result.weights.index[result.weights.index.isin(signal_dates)]
+        rows[name] = {
+            "cagr": annualised_return(result.returns),
+            "cagr_difference": relative["cagr_difference"],
+            "nw_tstat": relative["nw_tstat"],
+            "bootstrap_ci_low": relative["bootstrap_ci_low"],
+            "bootstrap_ci_high": relative["bootstrap_ci_high"],
+            "tracking_error": relative["tracking_error"],
+            "allocation_effect": float(effects["allocation"].mean() * 12),
+            "allocation_tstat": newey_west_tstat(effects["allocation"], config.nw_lags),
+            "selection_effect": float(effects["selection"].mean() * 12),
+            "selection_tstat": newey_west_tstat(effects["selection"], config.nw_lags),
+            "umd_loading": float(loadings.loc[(spreads[name], "UMD"), "coef"]),
+            "umd_tstat": float(loadings.loc[(spreads[name], "UMD"), "t_stat"]),
+            "alpha": float(loadings.loc[(spreads[name], "alpha"), "coef"]),
+            "alpha_tstat": float(loadings.loc[(spreads[name], "alpha"), "t_stat"]),
+            "sector_deviation": float(active_sector_deviation(result.weights.loc[month_ends], equal_weight.weights, dict(config.universe)).mean()),
+            "annual_turnover": result.annual_turnover(),
+        }
+    table = pd.DataFrame(rows).T
+    table.index.name = "strategy"
+    return table
 
 
 def _relative(strategy: pd.Series, benchmark: pd.Series, config: StudyConfig) -> dict[str, float]:
