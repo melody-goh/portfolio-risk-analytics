@@ -1,5 +1,5 @@
 {
-  "headline_spec": {
+  "spec": {
     "lookback_months": 12,
     "skip_months": 1,
     "top_n": 20
@@ -16,14 +16,28 @@
     "2005-01-03",
     "2026-11-30"
   ],
+  "factor_regression_window": [
+    "2005-01",
+    "2026-09"
+  ],
+  "inference": {
+    "newey_west_lags": 3,
+    "bootstrap_block_months": 6,
+    "bootstrap_samples": 5000,
+    "seed": 7
+  },
   "known_data_issues": {
     "DHR": {
       "history_from": "2016-07-05",
-      "reason": "Fortive spin-off booked as both a 1.319 split and a $24.56 dividend, inflating the adjusted series"
+      "reason": "the 2016 Fortive spin-off was booked as both a 1.319 split and a $24.56 dividend, inflating earlier adjusted prices"
     }
   },
-  "price_cache_sha256": "9b6c908937f4d412",
-  "rate_cache_sha256": "82e2b7226b4734e7",
+  "unreviewed_flagged_moves": 0,
+  "input_hashes": {
+    "prices": "bfd6264f7ede9eba",
+    "risk_free": "a152e0d66e78cab4",
+    "factors": "b359cfb09e83181f"
+  },
   "python": "3.13.5",
   "pandas": "3.0.5",
   "numpy": "2.5.2"

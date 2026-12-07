@@ -10,4 +10,4 @@ The pipeline validates requested tickers, date ordering, required columns and be
 
 Generated data-quality checks are saved to `outputs/data_quality_summary.csv`.
 
-The momentum backtest caches its own files: `universe_prices.csv` for the stock universe and SPY, and `risk_free.csv` for the 13-week T-bill yield (`^IRX`). Its panel allows stocks to start trading at different dates: missing prices before a listing are kept as missing rather than dropped, interior gaps are forward-filled for at most five trading days, and any longer gap makes the backtest stop if the stock is held.
+The momentum backtest caches its own files: `universe_prices.csv` for the stock universe and SPY, `risk_free.csv` for the 13-week T-bill yield (`^IRX`), and `ff_factors_monthly.csv` for the monthly Fama-French and momentum factors from Kenneth French's data library. Its panel allows stocks to start trading at different dates: missing prices before a listing are kept as missing rather than dropped, interior gaps are forward-filled for at most five trading days, and any longer gap makes the backtest stop if the stock is held.

@@ -7,7 +7,6 @@ import matplotlib
 import numpy as np
 import pandas as pd
 
-
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.colors import Colormap, LinearSegmentedColormap
@@ -369,6 +368,7 @@ def _diverging_cmap() -> Colormap:
 
 def plot_robustness_grid(grid: pd.DataFrame, path: str | Path) -> None:
     table = grid.pivot(index="lookback_months", columns="top_n", values="active_cagr_vs_equal_weight") * 100
+    t_stats = grid.pivot(index="lookback_months", columns="top_n", values="nw_tstat")
     limit = float(np.abs(table.to_numpy()).max())
     fig, ax = plt.subplots(figsize=(6.5, 4.5))
     image = ax.imshow(table, cmap=_diverging_cmap(), vmin=-limit, vmax=limit)
@@ -376,11 +376,11 @@ def plot_robustness_grid(grid: pd.DataFrame, path: str | Path) -> None:
     ax.set_yticks(range(len(table.index)), [f"{m}-1 month" for m in table.index])
     for i, lookback in enumerate(table.index):
         for j, top_n in enumerate(table.columns):
-            ax.text(j, i, f"{table.loc[lookback, top_n]:+.1f}", ha="center", va="center", fontsize=10, color=COLORS["text"])
+            ax.text(j, i, f"{table.loc[lookback, top_n]:+.1f}\n(t = {t_stats.loc[lookback, top_n]:.1f})", ha="center", va="center", fontsize=10, color=COLORS["text"])
     headline = grid[grid["headline"]].iloc[0]
     row, col = list(table.index).index(headline["lookback_months"]), list(table.columns).index(headline["top_n"])
     ax.add_patch(plt.Rectangle((col - 0.5, row - 0.5), 1, 1, fill=False, edgecolor=COLORS["text"], linewidth=2))
-    ax.set_title("Net CAGR vs equal weight (pp), outlined cell is the headline spec")
+    ax.set_title("Net CAGR minus equal weight (pp) with Newey-West t\noutlined cell is the headline specification", fontsize=11)
     ax.grid(False)
     fig.colorbar(image, ax=ax, shrink=0.8, label="Percentage points per year")
     _save(fig, path)

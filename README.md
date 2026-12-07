@@ -2,7 +2,18 @@
 
 [![tests](https://github.com/melody-goh/portfolio-risk-analytics/actions/workflows/tests.yml/badge.svg)](https://github.com/melody-goh/portfolio-risk-analytics/actions/workflows/tests.yml)
 
-This project analyses whether a 10-stock US large-cap portfolio generated sufficient return for the risks it took, where those risks came from, and how portfolio construction affected the result. The implementation uses Python, but the focus is investment analysis rather than metric collection.
+Two connected analyses of US large-cap equities, built as a reproducible Python pipeline:
+
+1. **Portfolio risk analysis** (this page): whether a 10-stock portfolio earned enough for the risk it took, where that risk came from, and how portfolio construction affected the result.
+2. **[Momentum strategy backtest](BACKTEST.md)**: whether buying the stocks with the strongest past-year returns beats an equal-weight portfolio of the same 100 or so stocks after trading costs, from 2005 to 2026.
+
+## Highlights
+
+- **Risk concentration:** the 10 holdings started at equal weights, yet mega-cap growth names were 40.0% of capital and 55.1% of estimated volatility.
+- **Downside:** in the 2022 rate shock the portfolio returned -13.1% against -23.8% for SPY, with a beta of 0.84.
+- **Momentum backtest:** beat an equal-weight portfolio of the same stocks by 2.0 pp a year after trading costs, but the edge is not statistically significant (Newey-West t = 0.98), and a power calculation shows the 22-year sample could only have reliably detected an edge above about 6.2 pp a year. A four-factor regression confirms the strategy captures the standard momentum factor (loading 0.47, t = 14.7) and leaves no alpha beyond it (0.1% a year, t = 0.04).
+- **Survivorship bias, estimated:** an equal-weight portfolio of today's large caps shows 4.5% a year of alpha (t = 7.2) that standard factors do not explain when tested back to 2005, most likely the gain from knowing in hindsight which companies would grow largest.
+- **Engineering:** an installable package with a command-line interface; tests cover look-ahead bias, trade timing, cost accounting and an offline end-to-end run of the full study; CI runs lint and tests on every push; dependencies are pinned and each run records content hashes of its input data.
 
 ## Investment Question
 
@@ -146,7 +157,7 @@ This is analytical interpretation, not personalised investment advice.
 - Analysis period: 2021-01-04 to 2026-08-27. The end date is fixed to avoid including potentially incomplete later observations from the local cache.
 - Return frequency: daily simple returns.
 - Annualisation: 252 trading days.
-- Risk-free rate: 2% annual, used for Sharpe and Sortino.
+- Risk-free rate: 2% annual, used for Sharpe and Sortino. Here the Sharpe ratio compares compound annual return with that constant rate, which suits a single buy-and-hold portfolio; the momentum backtest uses daily returns in excess of actual T-bill rates, the usual convention when comparing strategies over a period when rates moved from zero to 5%.
 - Portfolio construction: initialized at 10% per holding, then held without periodic rebalancing.
 - Benchmark: SPY, aligned to the same trading dates.
 - VaR/CVaR: historical daily return distribution, reported as positive losses.
@@ -168,14 +179,14 @@ The highest-value next extension would compare this buy-and-hold portfolio with 
 ## Repository Structure
 
 ```text
-data/                    Local yfinance cache, excluded from Git
-notebooks/               Executed analytical notebooks
-src/                     Reusable data, portfolio, metrics, signal, backtest and visualisation code
+src/portfolio_analytics/ Installable package: data, metrics, signals, backtest engine, evaluation, study, report and CLI
+tests/                   Unit tests for calculations and backtest mechanics, plus an offline end-to-end study test
+scripts/run_analysis.py  Pipeline for this analysis and README
+scripts/run_backtest.py  Pipeline for the momentum backtest and BACKTEST.md (same as the momentum-backtest command)
 outputs/                 Generated figures and summary tables
 outputs/backtest/        Momentum backtest tables, figures and run metadata
-tests/                   Focused tests for critical calculations and backtest mechanics
-scripts/run_analysis.py  End-to-end reproducible pipeline for this analysis
-scripts/run_backtest.py  End-to-end pipeline for the momentum backtest and BACKTEST.md
+notebooks/               Executed analytical notebooks
+data/                    Local data cache, excluded from Git
 ```
 
 The generated `outputs/data_quality_summary.csv` records column coverage, missing values before cleaning, forward-filled values, dropped rows and date-alignment checks.
@@ -186,8 +197,9 @@ The generated `outputs/data_quality_summary.csv` records column coverage, missin
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-python scripts/run_analysis.py
+pip install -e . --no-deps
 python scripts/run_backtest.py
+python scripts/run_analysis.py
 python scripts/execute_notebooks.py
 pytest
 ```

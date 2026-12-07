@@ -1,0 +1,10 @@
+method,setting,result
+Newey-West t-statistic,0 lags,1.0057643539156862
+Newey-West t-statistic,1 lag,0.9488864893319192
+Newey-West t-statistic,3 lags,0.9779048222481435
+Newey-West t-statistic,6 lags,0.9757522309602268
+Newey-West t-statistic,12 lags,1.0055899579493797
+Bootstrap share of samples above zero,1-month blocks,0.8396
+Bootstrap share of samples above zero,3-month blocks,0.8244
+Bootstrap share of samples above zero,6-month blocks,0.8328
+Bootstrap share of samples above zero,12-month blocks,0.8432

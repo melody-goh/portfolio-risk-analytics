@@ -9,7 +9,6 @@ os.environ.setdefault("IPYTHONDIR", str(ROOT / ".ipython-cache"))
 import nbformat
 from nbclient import NotebookClient
 
-
 NOTEBOOKS = [
     ROOT / "notebooks" / "01_portfolio_overview.ipynb",
     ROOT / "notebooks" / "02_performance_and_risk.ipynb",

@@ -1,7 +1,8 @@
 import numpy as np
 import pandas as pd
 
-from src.metrics import (
+from portfolio_analytics.data import clean_price_data, data_quality_summary, validate_market_inputs
+from portfolio_analytics.metrics import (
     annualised_return,
     ending_weights,
     historical_cvar,
@@ -11,7 +12,6 @@ from src.metrics import (
     risk_contribution,
     scenario_returns,
 )
-from src.data import clean_price_data, data_quality_summary, validate_market_inputs
 
 
 def test_annualised_return_from_constant_daily_return():

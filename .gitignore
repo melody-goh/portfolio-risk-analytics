@@ -14,3 +14,7 @@ data/*.parquet
 !data/README.md
 
 INTERVIEW_NOTES.md
+
+outputs/variants/
+
+*.egg-info/

@@ -112,8 +112,40 @@ UNIVERSE: dict[str, str] = {
 # History before the listed date is discarded rather than patched with estimated prices,
 # so the stock re-enters the eligible universe once it has a clean 12-month record.
 KNOWN_DATA_ISSUES: dict[str, tuple[str, str]] = {
-    "DHR": ("2016-07-05", "Fortive spin-off booked as both a 1.319 split and a $24.56 dividend, inflating the adjusted series"),
+    "DHR": ("2016-07-05", "the 2016 Fortive spin-off was booked as both a 1.319 split and a $24.56 dividend, inflating earlier adjusted prices"),
 }
+
+# Daily moves above the quality screen's threshold that were checked by hand against news
+# and kept. The report marks any flagged move missing from this list as unreviewed.
+REVIEWED_MOVES: dict[tuple[str, str], str] = {
+    ("AIG", "2009-03-16"): "Government-supported insurer during the March 2009 market rebound",
+    ("AMD", "2016-04-22"): "First-quarter results and a licensing joint venture announced the same day",
+    ("C", "2008-11-24"): "US government support package announced on 23 November 2008",
+    ("MS", "2008-10-13"): "Mitsubishi UFJ investment completed during the bank-rescue rally",
+    ("RTX", "2020-04-06"): "Market-wide rally three days after the Carrier and Otis spin-off (SPY +6.7%, Boeing +19.5%); the spin-off was adjusted on 3 April",
+}
+
+# Spin-offs inside the universe, used to check that the vendor's price adjustment is
+# consistent. Each entry is (parent ticker, first regular-way trading date, spun-off company).
+SPINOFF_CHECKS: tuple[tuple[str, str, str], ...] = (
+    ("ABT", "2013-01-02", "AbbVie"),
+    ("COP", "2012-05-01", "Phillips 66"),
+    ("DHR", "2023-10-02", "Veralto"),
+    ("GE", "2023-01-04", "GE HealthCare"),
+    ("GE", "2024-04-02", "GE Vernova"),
+    ("HON", "2018-10-01", "Garrett Motion"),
+    ("HON", "2018-10-29", "Resideo"),
+    ("IBM", "2021-11-04", "Kyndryl"),
+    ("MDLZ", "2012-10-02", "Kraft Foods Group"),
+    ("MET", "2017-08-07", "Brighthouse Financial"),
+    ("MMM", "2024-04-01", "Solventum"),
+    ("MO", "2007-04-02", "Kraft Foods"),
+    ("MO", "2008-03-31", "Philip Morris International"),
+    ("MRK", "2021-06-03", "Organon"),
+    ("PFE", "2020-11-17", "Viatris"),
+    ("RTX", "2020-04-03", "Carrier and Otis"),
+    ("T", "2022-04-11", "Warner Bros. Discovery"),
+)
 
 BENCHMARK = "SPY"
 RISK_FREE_PROXY = "^IRX"

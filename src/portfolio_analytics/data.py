@@ -1,11 +1,18 @@
 from __future__ import annotations
 
+import io
+import re
+import urllib.request
+import zipfile
 from datetime import date, timedelta
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import yfinance as yf
+
+FRENCH_LIBRARY = "https://mba.tuck.dartmouth.edu/pages/faculty/ken.french/ftp/"
+FRENCH_DATASETS = ("F-F_Research_Data_Factors", "F-F_Momentum_Factor")
 
 
 def validate_market_inputs(tickers: list[str], start: str, end: str | None = None) -> list[str]:
@@ -33,6 +40,20 @@ def latest_possible_end_date(today: date | None = None) -> str:
     return (today + timedelta(days=1)).isoformat()
 
 
+def cache_covers(cached: pd.DataFrame, tickers: list[str], start: str, end: str | None, tolerance_days: int = 7) -> bool:
+    """Whether a cached panel holds every ticker over the requested window.
+
+    end is exclusive, as in yfinance. The tolerance allows for weekends and market holidays
+    at either edge; an open-ended request only checks the start.
+    """
+    if cached.empty or not set(tickers).issubset(cached.columns):
+        return False
+    tolerance = pd.Timedelta(days=tolerance_days)
+    if cached.index.min() > pd.Timestamp(start) + tolerance:
+        return False
+    return end is None or cached.index.max() >= pd.Timestamp(end) - pd.Timedelta(days=1) - tolerance
+
+
 def download_adjusted_prices(
     tickers: list[str],
     start: str,
@@ -43,9 +64,10 @@ def download_adjusted_prices(
     tickers = validate_market_inputs(tickers, start, end)
     cache_path = Path(cache_path)
     if use_cache and cache_path.exists():
-        prices = pd.read_csv(cache_path, index_col=0, parse_dates=True)
-        if set(tickers).issubset(prices.columns):
-            return prices[tickers].dropna(how="all")
+        cached = pd.read_csv(cache_path, index_col=0, parse_dates=True)
+        if cache_covers(cached, tickers, start, end):
+            window = cached.loc[start:] if end is None else cached.loc[start : pd.Timestamp(end) - pd.Timedelta(days=1)]
+            return window[tickers].dropna(how="all")
 
     data = yf.download(
         tickers,
@@ -219,6 +241,83 @@ def panel_quality_report(
                 "largest_daily_move": float(moves.loc[largest]),
                 "largest_move_date": largest.date().isoformat(),
                 "flagged_for_review": bool(abs(moves.loc[largest]) > move_threshold),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def parse_french_monthly(text: str) -> pd.DataFrame:
+    """Monthly rows from a Ken French data library CSV, as decimals indexed by month end.
+
+    The files carry a text preamble, a monthly table keyed YYYYMM and then an annual
+    table keyed YYYY; only the monthly table is kept. -99.99 marks missing values.
+    """
+    columns: list[str] | None = None
+    rows: dict[pd.Timestamp, list[float]] = {}
+    for line in text.splitlines():
+        fields = [field.strip() for field in line.split(",")]
+        if columns is None and len(fields) > 1 and fields[0] == "":
+            columns = fields[1:]
+        elif columns is not None and re.fullmatch(r"\d{6}", fields[0]):
+            month_end = pd.Timestamp(f"{fields[0][:4]}-{fields[0][4:]}-01") + pd.offsets.MonthEnd(0)
+            rows[month_end] = [float(value) for value in fields[1:]]
+    if columns is None or not rows:
+        raise ValueError("No monthly table found in factor file.")
+    table = pd.DataFrame.from_dict(rows, orient="index", columns=columns)
+    return table.replace(-99.99, np.nan) / 100
+
+
+def download_french_factors(cache_path: str | Path, use_cache: bool = True) -> pd.DataFrame:
+    """Monthly Fama-French market, size and value factors with the momentum factor and T-bill rate."""
+    cache_path = Path(cache_path)
+    if use_cache and cache_path.exists():
+        return pd.read_csv(cache_path, index_col=0, parse_dates=True)
+
+    tables = []
+    for dataset in FRENCH_DATASETS:
+        with urllib.request.urlopen(f"{FRENCH_LIBRARY}{dataset}_CSV.zip", timeout=60) as response:
+            archive = zipfile.ZipFile(io.BytesIO(response.read()))
+        text = archive.read(archive.namelist()[0]).decode("latin-1")
+        tables.append(parse_french_monthly(text))
+
+    factors = pd.concat(tables, axis=1, join="inner").rename(columns={"Mkt-RF": "MKT", "Mom": "UMD"})
+    factors = factors[["MKT", "SMB", "HML", "UMD", "RF"]].dropna()
+    factors.index.name = "month"
+    cache_path.parent.mkdir(parents=True, exist_ok=True)
+    factors.to_csv(cache_path)
+    return factors
+
+
+def spinoff_adjustment_check(
+    prices: pd.DataFrame,
+    events: tuple[tuple[str, str, str], ...] | list[tuple[str, str, str]],
+    window_days: int = 3,
+    threshold: float = 0.15,
+) -> pd.DataFrame:
+    """Largest daily move around each spin-off date.
+
+    A parent's price drops by roughly the value distributed when its spin-off starts trading.
+    If the vendor's adjustment is missing or applied twice, a jump of that size appears in the
+    adjusted series; a correct adjustment leaves only ordinary market noise.
+    """
+    returns = prices.pct_change(fill_method=None)
+    rows = []
+    for ticker, event_date, entity in events:
+        if ticker not in returns.columns:
+            continue
+        position = returns.index.searchsorted(pd.Timestamp(event_date))
+        window = returns[ticker].iloc[max(position - window_days, 0) : position + window_days + 1].dropna()
+        if window.empty:
+            continue
+        largest = window.abs().idxmax()
+        rows.append(
+            {
+                "ticker": ticker,
+                "event_date": event_date,
+                "spun_off": entity,
+                "largest_move": float(window.loc[largest]),
+                "largest_move_date": largest.date().isoformat(),
+                "suspicious": bool(abs(window.loc[largest]) > threshold),
             }
         )
     return pd.DataFrame(rows)

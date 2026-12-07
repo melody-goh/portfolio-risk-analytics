@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 os.environ.setdefault("MPLCONFIGDIR", str(ROOT / ".matplotlib-cache"))
@@ -10,10 +9,9 @@ os.environ.setdefault("MPLCONFIGDIR", str(ROOT / ".matplotlib-cache"))
 import numpy as np
 import pandas as pd
 
-sys.path.append(str(ROOT))
-
-from src.data import clean_price_data, data_quality_summary, download_adjusted_prices, returns_from_prices
-from src.metrics import (
+from portfolio_analytics.data import clean_price_data, data_quality_summary, download_adjusted_prices, returns_from_prices
+from portfolio_analytics.formatting import num, pct, pp, pp_short
+from portfolio_analytics.metrics import (
     cumulative_returns,
     drawdown,
     ending_weights,
@@ -24,8 +22,18 @@ from src.metrics import (
     rolling_return,
     scenario_returns,
 )
-from src.portfolio import ANALYSIS_END_DATE, BENCHMARK, HOLDINGS, RISK_FREE_RATE, START_DATE, TRADING_DAYS, equal_weights, hhi, portfolio_table
-from src.visualisation import (
+from portfolio_analytics.portfolio import (
+    ANALYSIS_END_DATE,
+    BENCHMARK,
+    HOLDINGS,
+    RISK_FREE_RATE,
+    START_DATE,
+    TRADING_DAYS,
+    equal_weights,
+    hhi,
+    portfolio_table,
+)
+from portfolio_analytics.visualisation import (
     plot_allocation,
     plot_correlation,
     plot_cumulative_performance,
@@ -39,22 +47,6 @@ from src.visualisation import (
 
 OUTPUTS = ROOT / "outputs"
 FIGURES = OUTPUTS / "figures"
-
-
-def pct(value: float, digits: int = 1) -> str:
-    return f"{value * 100:.{digits}f}%"
-
-
-def pp(value: float, digits: int = 1) -> str:
-    return f"{value * 100:.{digits}f} percentage points"
-
-
-def pp_short(value: float, digits: int = 1) -> str:
-    return f"{value * 100:.{digits}f} pp"
-
-
-def num(value: float, digits: int = 2) -> str:
-    return f"{value:.{digits}f}"
 
 
 def metrics_total_return(summary: pd.DataFrame) -> float:
@@ -245,6 +237,24 @@ def build_analysis() -> dict[str, pd.DataFrame]:
     }
 
 
+def backtest_highlights() -> list[str]:
+    """Headline backtest findings for the README, if scripts/run_backtest.py has been run."""
+    backtest = OUTPUTS / "backtest"
+    relative_path, factors_path, power_path = (backtest / name for name in ("relative_performance.csv", "factor_exposures.csv", "power.csv"))
+    if not (relative_path.exists() and factors_path.exists() and power_path.exists()):
+        return []
+    power = pd.read_csv(power_path, index_col="measure")["value"]
+    relative = pd.read_csv(relative_path, index_col="comparison").loc["Momentum vs equal weight"]
+    factors = pd.read_csv(factors_path).set_index(["series", "term"])
+    umd = factors.loc[("Momentum minus equal weight", "UMD")]
+    spread_alpha = factors.loc[("Momentum minus equal weight", "alpha")]
+    ew_alpha = factors.loc[("Equal weight", "alpha")]
+    return [
+        f"- **Momentum backtest:** beat an equal-weight portfolio of the same stocks by {relative['cagr_difference'] * 100:.1f} pp a year after trading costs, but the edge is not statistically significant (Newey-West t = {relative['nw_tstat']:.2f}), and a power calculation shows the {power['sample_years']:.0f}-year sample could only have reliably detected an edge above about {power['minimum_detectable_edge'] * 100:.1f} pp a year. A four-factor regression confirms the strategy captures the standard momentum factor (loading {umd['coef']:.2f}, t = {umd['t_stat']:.1f}) and leaves no alpha beyond it ({spread_alpha['coef'] * 100:.1f}% a year, t = {spread_alpha['t_stat']:.2f}).",
+        f"- **Survivorship bias, estimated:** an equal-weight portfolio of today's large caps shows {ew_alpha['coef'] * 100:.1f}% a year of alpha (t = {ew_alpha['t_stat']:.1f}) that standard factors do not explain when tested back to 2005, most likely the gain from knowing in hindsight which companies would grow largest.",
+    ]
+
+
 def build_readme(results: dict[str, pd.DataFrame]) -> None:
     metrics = results["summary"].set_index("metric")["value"]
     holdings = results["holdings"].copy()
@@ -306,6 +316,12 @@ def build_readme(results: dict[str, pd.DataFrame]) -> None:
             for row in scenarios.itertuples()
         ]
     )
+    highlights = [
+        f"- **Risk concentration:** the 10 holdings started at equal weights, yet mega-cap growth names were {pct(growth['starting_weight'])} of capital and {pct(growth['risk_contribution_pct'])} of estimated volatility.",
+        f"- **Downside:** in the {worst_scenario['scenario']} the portfolio returned {pct(worst_scenario['portfolio_return'])} against {pct(worst_scenario['benchmark_return'])} for SPY, with a beta of {num(metrics['beta_vs_spy'])}.",
+        *backtest_highlights(),
+        "- **Engineering:** an installable package with a command-line interface; tests cover look-ahead bias, trade timing, cost accounting and an offline end-to-end run of the full study; CI runs lint and tests on every push; dependencies are pinned and each run records content hashes of its input data.",
+    ]
     project_summary = pd.DataFrame(
         [
             {"measure": "Analysis period", "result": f"{prices.index.min().date()} to {prices.index.max().date()}"},
@@ -323,7 +339,14 @@ def build_readme(results: dict[str, pd.DataFrame]) -> None:
 
 [![tests](https://github.com/melody-goh/portfolio-risk-analytics/actions/workflows/tests.yml/badge.svg)](https://github.com/melody-goh/portfolio-risk-analytics/actions/workflows/tests.yml)
 
-This project analyses whether a 10-stock US large-cap portfolio generated sufficient return for the risks it took, where those risks came from, and how portfolio construction affected the result. The implementation uses Python, but the focus is investment analysis rather than metric collection.
+Two connected analyses of US large-cap equities, built as a reproducible Python pipeline:
+
+1. **Portfolio risk analysis** (this page): whether a 10-stock portfolio earned enough for the risk it took, where that risk came from, and how portfolio construction affected the result.
+2. **[Momentum strategy backtest](BACKTEST.md)**: whether buying the stocks with the strongest past-year returns beats an equal-weight portfolio of the same 100 or so stocks after trading costs, from 2005 to 2026.
+
+## Highlights
+
+{chr(10).join(highlights)}
 
 ## Investment Question
 
@@ -425,7 +448,7 @@ This is analytical interpretation, not personalised investment advice.
 - Analysis period: {prices.index.min().date()} to {prices.index.max().date()}. The end date is fixed to avoid including potentially incomplete later observations from the local cache.
 - Return frequency: daily simple returns.
 - Annualisation: 252 trading days.
-- Risk-free rate: {pct(RISK_FREE_RATE, 0)} annual, used for Sharpe and Sortino.
+- Risk-free rate: {pct(RISK_FREE_RATE, 0)} annual, used for Sharpe and Sortino. Here the Sharpe ratio compares compound annual return with that constant rate, which suits a single buy-and-hold portfolio; the momentum backtest uses daily returns in excess of actual T-bill rates, the usual convention when comparing strategies over a period when rates moved from zero to 5%.
 - Portfolio construction: initialized at 10% per holding, then held without periodic rebalancing.
 - Benchmark: SPY, aligned to the same trading dates.
 - VaR/CVaR: historical daily return distribution, reported as positive losses.
@@ -447,14 +470,14 @@ The highest-value next extension would compare this buy-and-hold portfolio with 
 ## Repository Structure
 
 ```text
-data/                    Local yfinance cache, excluded from Git
-notebooks/               Executed analytical notebooks
-src/                     Reusable data, portfolio, metrics, signal, backtest and visualisation code
+src/portfolio_analytics/ Installable package: data, metrics, signals, backtest engine, evaluation, study, report and CLI
+tests/                   Unit tests for calculations and backtest mechanics, plus an offline end-to-end study test
+scripts/run_analysis.py  Pipeline for this analysis and README
+scripts/run_backtest.py  Pipeline for the momentum backtest and BACKTEST.md (same as the momentum-backtest command)
 outputs/                 Generated figures and summary tables
 outputs/backtest/        Momentum backtest tables, figures and run metadata
-tests/                   Focused tests for critical calculations and backtest mechanics
-scripts/run_analysis.py  End-to-end reproducible pipeline for this analysis
-scripts/run_backtest.py  End-to-end pipeline for the momentum backtest and BACKTEST.md
+notebooks/               Executed analytical notebooks
+data/                    Local data cache, excluded from Git
 ```
 
 The generated `outputs/data_quality_summary.csv` records column coverage, missing values before cleaning, forward-filled values, dropped rows and date-alignment checks.
@@ -465,8 +488,9 @@ The generated `outputs/data_quality_summary.csv` records column coverage, missin
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-python scripts/run_analysis.py
+pip install -e . --no-deps
 python scripts/run_backtest.py
+python scripts/run_analysis.py
 python scripts/execute_notebooks.py
 pytest
 ```

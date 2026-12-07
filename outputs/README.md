@@ -26,6 +26,7 @@ python scripts/run_analysis.py
 - `performance.csv`: gross and net performance for momentum, equal weight and SPY.
 - `relative_performance.csv`: active return, tracking error, information ratio, Newey-West t-statistic and bootstrap interval for each comparison.
 - `cost_sensitivity.csv`: net returns across trading-cost assumptions.
+- `factor_exposures.csv`: Carhart four-factor loadings, alphas and Newey-West t-statistics.
 - `subperiods.csv` and `calendar_year_returns.csv`: performance by market regime and by year.
 - `robustness_grid.csv`: results across lookback lengths and portfolio sizes.
 - `sector_tilts.csv` and `latest_holdings_risk.csv`: sector exposure and risk contribution of current holdings.

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import pandas as pd
 
-
 HOLDINGS = {
     "AAPL": {"name": "Apple", "sector": "Information Technology", "exposure": "Mega-cap growth / consumer hardware", "cluster": "Mega-cap growth"},
     "MSFT": {"name": "Microsoft", "sector": "Information Technology", "exposure": "Mega-cap growth / enterprise software", "cluster": "Mega-cap growth"},

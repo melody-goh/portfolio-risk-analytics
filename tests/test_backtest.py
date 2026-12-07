@@ -2,16 +2,17 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.backtest import run_backtest
-from src.data import clean_panel_prices
-from src.evaluation import (
+from portfolio_analytics.backtest import run_backtest
+from portfolio_analytics.data import clean_panel_prices, parse_french_monthly
+from portfolio_analytics.evaluation import (
     breakeven_cost_bps,
     circular_block_bootstrap,
     daily_risk_free,
     newey_west_tstat,
+    ols_newey_west,
 )
-from src.metrics import annualised_return
-from src.signals import (
+from portfolio_analytics.metrics import annualised_return
+from portfolio_analytics.signals import (
     eligible_universe,
     equal_weights_of,
     momentum_scores,
@@ -198,11 +199,14 @@ def test_bootstrap_is_reproducible_for_a_given_seed():
     assert np.array_equal(first, second)
 
 
-def test_daily_risk_free_compounds_to_quoted_annual_yield():
+def test_daily_risk_free_converts_discount_yield_to_effective_return():
     index = pd.bdate_range("2021-01-04", periods=252)
     quotes = pd.Series([5.0], index=[pd.Timestamp("2020-12-31")])
     daily = daily_risk_free(quotes, index)
-    assert np.isclose((1 + daily).prod(), 1.05)
+    price = 1 - 0.05 * 91 / 360
+    effective_annual = (1 / price) ** (365 / 91) - 1
+    assert np.isclose((1 + daily).prod() - 1, effective_annual)
+    assert effective_annual > 0.05
 
 
 def test_clean_panel_keeps_late_listings_and_applies_history_cutoffs():
@@ -227,3 +231,36 @@ def test_clean_panel_rejects_tickers_with_no_data():
     raw = pd.DataFrame({"A": [1.0, 2.0], "GONE": [np.nan, np.nan], "SPY": [1.0, 1.0]})
     with pytest.raises(ValueError, match="GONE"):
         clean_panel_prices(raw, required=["SPY"])
+
+
+def test_regression_on_constant_matches_newey_west_mean_tstat():
+    rng = np.random.default_rng(1)
+    values = pd.Series(rng.normal(0.01, 0.05, 120))
+    fit = ols_newey_west(values, pd.DataFrame(index=values.index), lags=3)
+    assert np.isclose(fit.coefficients.loc["alpha", "t_stat"], newey_west_tstat(values, lags=3))
+
+
+def test_regression_recovers_known_loadings():
+    rng = np.random.default_rng(2)
+    factors = pd.DataFrame(rng.normal(0, 0.04, size=(240, 2)), columns=["MKT", "UMD"])
+    target = 0.002 + 1.1 * factors["MKT"] + 0.4 * factors["UMD"] + rng.normal(0, 1e-4, 240)
+    fit = ols_newey_west(target, factors, lags=3)
+    assert np.allclose(fit.coefficients["coef"], [0.002, 1.1, 0.4], atol=1e-3)
+    assert fit.r_squared > 0.99
+
+
+def test_parse_french_monthly_keeps_monthly_table_only():
+    text = (
+        "This file was created using the CRSP database.\n\n"
+        ",Mkt-RF,SMB,HML,RF\n"
+        "202401,   4.00,  -1.00,  -99.99,   0.40\n"
+        "202402,   2.00,   0.50,   1.00,   0.40\n\n"
+        " Annual Factors: January-December \n"
+        ",Mkt-RF,SMB,HML,RF\n"
+        "2024,  20.00,   1.00,   2.00,   5.00\n"
+    )
+    table = parse_french_monthly(text)
+    assert list(table.index) == [pd.Timestamp("2024-01-31"), pd.Timestamp("2024-02-29")]
+    assert list(table.columns) == ["Mkt-RF", "SMB", "HML", "RF"]
+    assert np.isclose(table.loc["2024-01-31", "Mkt-RF"], 0.04)
+    assert np.isnan(table.loc["2024-01-31", "HML"])
